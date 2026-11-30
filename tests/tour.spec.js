@@ -35,10 +35,10 @@ for (const theme of ["light", "dark"]) test(`First open: the tour (${theme})`, a
   }
   check(theme + ": a first-time visitor gets the tour", await shown(page));
   const titles = await page.$$eval(".tour-title", (els) => els.map((e) => e.textContent));
-  check(theme + ": welcome, seven on logging, then friends, gyms, goal", titles.join(" | ") === "Welcome to GymSocial | Start a workout | Add an exercise | Pick the equipment | Log your sets | Cardio counts too | Finish and save | Change it later | Train with your friends | Your gym is a place | Set your weekly goal", titles.join(" | "));
-  check(theme + ": each card says which part it's about", (await page.$$eval(".tour-chapter", (els) => els.map((e) => e.textContent))).join(",") === ",Logging,Logging,Logging,Logging,Logging,Logging,Logging,Friends,Gyms,Your goal");
+  check(theme + ": welcome, seven on logging, then friends, gyms, goal", titles.join(" | ") === "Welcome to GymSocial | Start a workout | Add an exercise | Pick the equipment | Log your sets | Cardio counts too | Finish and save | Change it later | Train with your friends | Your gym is a place | Meet Spark | Set your weekly goal", titles.join(" | "));
+  check(theme + ": each card says which part it's about", (await page.$$eval(".tour-chapter", (els) => els.map((e) => e.textContent))).join(",") === ",Logging,Logging,Logging,Logging,Logging,Logging,Logging,Friends,Gyms,Spark,Your goal");
   await page.screenshot({ path: `${SCREENS}/tour-${theme}-1.png` });
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 11; i++) {
     await page.click("#tour-next"); await page.waitForTimeout(450);
     if (i === 2) await page.screenshot({ path: `${SCREENS}/tour-${theme}-equip.png` });
     if (i === 6) await page.screenshot({ path: `${SCREENS}/tour-${theme}-swipe.png` });
@@ -73,7 +73,7 @@ for (const theme of ["light", "dark"]) test(`First open: the tour (${theme})`, a
 
 test("Tour: swipe between cards, and Just start logging", async ({ browser }) => {
   const { context, page, errors } = await open(browser);
-  await page.evaluate(() => { const t = document.getElementById("tour-track"); t.scrollTo({ left: t.clientWidth * 10 }); });
+  await page.evaluate(() => { const t = document.getElementById("tour-track"); t.scrollTo({ left: t.clientWidth * 11 }); });
   await page.waitForTimeout(600);
   check("swiping to the last card shows its buttons", await page.locator("#tour-start").isVisible());
   await page.click("#tour-start"); await page.waitForTimeout(500);

@@ -13,6 +13,7 @@ import {
 } from "./core.js";
 import { renderHome, setCalendarMonth } from "./home.js";
 import { openTour } from "./tour.js";
+import { openNews } from "./news.js";
 import { liveBlockHtml, wireLive } from "./live.js";
 import { draft, editDraft, renderEditModal, renderLog, resetDraft } from "./log.js";
 import { openRename, openUsername, renderProfile } from "./profile.js";
@@ -310,6 +311,12 @@ export function renderSettings() {
             '<span class="person-sub">How to log, add equipment, friends and gyms</span></span>' +
           '<span class="chevron">&rsaquo;</span>' +
         '</button>' +
+        '<button class="settings-row" id="open-news" style="margin-top:8px;">' +
+          '<span class="settings-row-icon"><img class="spark-img is-xs" src="spark.svg" alt="" width="120" height="120" style="margin:0;width:20px"></span>' +
+          '<span class="person-body"><span class="person-name">What\u2019s new</span>' +
+            '<span class="person-sub">Spark, planned workouts, equipment</span></span>' +
+          '<span class="chevron">&rsaquo;</span>' +
+        '</button>' +
       '</div>' +
     '</div>';
 
@@ -318,6 +325,7 @@ export function renderSettings() {
   wireLive(el);
   el.querySelector("#open-data").addEventListener("click", openDataSheet);
   el.querySelector("#open-tour").addEventListener("click", openTour);
+  el.querySelector("#open-news").addEventListener("click", openNews);
 
   var equipInput = el.querySelector("#set-equip");
   el.querySelector("[data-add-equip]").addEventListener("click", function () {

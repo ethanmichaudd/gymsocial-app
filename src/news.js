@@ -1,18 +1,61 @@
 /**
- * One-time announcements.
+ * One-time announcements: "What's new" after an update.
  *
- * Right now there is one: the app has a new icon, and a phone keeps showing
- * the old one on its Home Screen until the app is added again. The message
- * shows the new icon and the steps, once per phone. After it has been
- * dismissed (Got it, Close, or a tap outside) it never comes back.
+ * Shown once per phone to someone who used the app before this update, the
+ * next time they open it. It says what changed and how to use each thing,
+ * with a button to try it. After it has been dismissed (Got it, Close, a tap
+ * outside, or one of the "try it" buttons) it never comes back.
  *
- * Someone opening the app for the very first time never sees it: they have
- * no old icon to replace.
+ * Someone opening the app for the very first time never sees it: the
+ * walkthrough (tour.js) covers everything for them.
+ *
+ * For the next update: write a new UPDATE (with a new key) and the last one
+ * is simply never shown again.
  */
-import { closeListSheet, esc, openListSheet } from "./core.js";
-import { currentUser } from "./store.js";
+import { activateTab, closeListSheet, esc, openListSheet } from "./core.js";
+import { openPal, sparkImg } from "./pal.js";
+import { openSettings } from "./settings.js";
 
-var SEEN_KEY = "gymsocial_news_logo_v1";
+var UPDATE = {
+  key: "gymsocial_news_v10_spark",
+  title: "What’s new",
+  lead: "Meet Spark, plan workouts ahead, and set up your equipment your way.",
+  items: [
+    {
+      art: function () { return sparkImg("news"); },
+      title: "Meet Spark, your workout pal",
+      lines: [
+        "Tap Spark at the top of Home or Log.",
+        "Say what you did, like <b>“3x8 bench at 185, then a 2 mile run”</b>, and Spark fills in your log for you to check and save.",
+        "Or ask <b>“Plan my week”</b> and it plans workouts from what you’ve lifted before."
+      ],
+      action: "Try Spark", go: "pal"
+    },
+    {
+      art: function () {
+        return '<span class="news-cal" aria-hidden="true"><i></i><i class="is-plan"></i><i></i><i class="is-plan"></i></span>';
+      },
+      title: "Planned workouts on your calendar",
+      lines: [
+        "A plan shows as a dashed ring on its day. Tap a day ahead and <b>Plan a workout</b>, or let Spark plan them.",
+        "Tap the ring to see it, change it or move it. <b>Start</b> fills in your log when you’re ready.",
+        "A plan never gets in the way: log anything you like instead, any day."
+      ],
+      action: "See my calendar", go: "home"
+    },
+    {
+      art: function () {
+        return '<span class="news-chips" aria-hidden="true"><b>Dumbbell</b><span>Per hand</span></span>';
+      },
+      title: "Your equipment, your way",
+      lines: [
+        "In Settings, tap any equipment to rename it, hide it or delete it.",
+        "Set how its weight counts: <b>per hand</b> (two 50s are 100 lb), <b>per side</b>, or the <b>total</b>."
+      ],
+      action: "Open Settings", go: "settings"
+    }
+  ]
+};
 
 /* Was anything saved on this phone before this visit? Read as the file
    loads, before the app saves its starting data for a first-time visitor
@@ -21,11 +64,11 @@ var hadSavedData = false;
 try { hadSavedData = localStorage.getItem("gymsocial_v1") !== null; } catch (e) { /* storage blocked */ }
 
 function seen() {
-  try { return localStorage.getItem(SEEN_KEY) === "1"; } catch (e) { return true; }   // can't remember: don't nag
+  try { return localStorage.getItem(UPDATE.key) === "1"; } catch (e) { return true; }   // can't remember: don't nag
 }
 
 function markSeen() {
-  try { localStorage.setItem(SEEN_KEY, "1"); } catch (e) { /* storage blocked */ }
+  try { localStorage.setItem(UPDATE.key, "1"); } catch (e) { /* storage blocked */ }
 }
 
 /* Has this phone used the app before today? Saved data on it, or an account. */
@@ -40,44 +83,27 @@ function usedBefore() {
   return false;
 }
 
-function onIPhone() {
-  var ua = navigator.userAgent || "";
-  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-}
-
-function logoNewsHtml() {
-  var address = (location.host + location.pathname).replace(/\/$/, "");
-  var signedIn = Boolean(currentUser());
-  var ios = onIPhone();
-  var steps = ios
-    ? [
-        "Press and hold the GymSocial icon, then <b>Remove App</b> and <b>Delete from Home Screen</b>.",
-        "Open <b>" + esc(address) + "</b> in Safari.",
-        "Tap the Share button, then <b>Add to Home Screen</b>.",
-        "Open it and sign in."
-      ]
-    : [
-        "Remove GymSocial from your home screen.",
-        "Open <b>" + esc(address) + "</b> in your browser.",
-        "In the browser menu, choose <b>Add to Home screen</b> (or <b>Install app</b>).",
-        "Open it and sign in."
-      ];
+function newsHtml() {
   return '<div class="news">' +
-    '<img class="news-icon" src="icon-192.png" alt="The new GymSocial icon: a dumbbell in a chat bubble" width="88" height="88">' +
-    '<p class="news-lead">GymSocial has a new icon. Your home screen keeps the old one until you add the app again:</p>' +
-    '<ol class="news-steps">' + steps.map(function (s) { return "<li>" + s + "</li>"; }).join("") + "</ol>" +
-    (signedIn
-      ? '<p class="news-note">You’re signed in, so your workouts are saved to your account and come back when you sign in.</p>'
-      : '<p class="news-note is-warning"><b>You’re not signed in.</b> Removing the app erases the workouts on this phone. ' +
-        'Create an account first (Settings), then do the steps above.</p>') +
-    '<p class="news-note">Nothing else changes, and you can skip this: the app works the same with the old icon.</p>' +
+    '<p class="news-lead">' + esc(UPDATE.lead) + '</p>' +
+    UPDATE.items.map(function (it, i) {
+      return '<section class="news-item">' +
+        '<div class="news-art">' + it.art() + '</div>' +
+        '<div class="news-body">' +
+          '<h3 class="news-title">' + esc(it.title) + '</h3>' +
+          it.lines.map(function (l) { return '<p class="news-line">' + l + '</p>'; }).join("") +
+          '<button type="button" class="news-try" data-news-go="' + i + '">' + esc(it.action) + ' &rsaquo;</button>' +
+        '</div>' +
+      '</section>';
+    }).join("") +
     '<button type="button" class="btn btn-primary btn-block" id="news-ok">Got it</button>' +
-    "</div>";
+  '</div>';
 }
 
-function showLogoNews() {
+/* Opens it now (Settings -> What's new uses this too). */
+export function openNews() {
   var overlay = document.getElementById("list-modal-overlay");
-  var body = openListSheet("New app icon", logoNewsHtml());
+  var body = openListSheet(UPDATE.title, newsHtml());
   // Any way of closing it counts as dismissed. If something else takes over
   // the sheet first (a notification opening the Inbox), it will show next time.
   var onClick = function () {
@@ -89,10 +115,23 @@ function showLogoNews() {
     }, 0);
   };
   overlay.addEventListener("click", onClick);
-  body.querySelector("#news-ok").addEventListener("click", function () {
+  var done = function () {
     markSeen();
     overlay.removeEventListener("click", onClick);
     closeListSheet();
+  };
+  body.querySelector("#news-ok").addEventListener("click", done);
+  body.querySelectorAll("[data-news-go]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var go = UPDATE.items[Number(b.getAttribute("data-news-go"))].go;
+      done();
+      // after the sheet has slid away, so the next one opens cleanly
+      setTimeout(function () {
+        if (go === "pal") { activateTab("home"); openPal(); }
+        else if (go === "settings") openSettings();
+        else activateTab("home");
+      }, 320);
+    });
   });
 }
 
@@ -103,6 +142,6 @@ export function startNews() {
   if (/[?&](workout|friends|inbox|recap|add)=/.test(location.search)) return;
   setTimeout(function () {
     if (seen() || document.querySelector(".modal-overlay.open")) return;
-    showLogoNews();
+    openNews();
   }, 700);
 }

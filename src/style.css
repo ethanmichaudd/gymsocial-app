@@ -2495,3 +2495,26 @@
 #log-pal, #home-pal { width: 42px; height: 42px; padding: 0; justify-content: center; }
 #home-pal .spark-img.is-btn, #log-pal .spark-img.is-btn { width: 30px; margin: -2px 0 0 0; }
 .signin-card .spark-img.is-lg { display: block; margin: 0 auto 6px; }
+
+/* ---------- What's new (news.js) ---------- */
+.news-item { display: flex; gap: 12px; text-align: left; padding: 14px 0; border-top: 1px solid var(--border); }
+.news-item:first-of-type { border-top: 0; padding-top: 4px; }
+.news-art { width: 56px; flex-shrink: 0; display: flex; justify-content: center; align-items: flex-start; align-self: flex-start; padding-top: 2px; }
+.spark-img.is-news { width: 54px; }
+.news-body { flex: 1; min-width: 0; }
+.news-title { margin: 0 0 4px; font-size: 16px; font-weight: 800; color: var(--text); }
+.news-line { margin: 0 0 5px; font-size: 14px; line-height: 1.45; color: var(--text-muted); }
+.news-line b { color: var(--text); font-weight: 650; }
+.news-try { margin-top: 2px; padding: 6px 0; border: 0; background: none; font-family: inherit; font-size: 14px; font-weight: 700; color: var(--accent-strong); cursor: pointer; }
+.news-cal { display: grid; grid-template-columns: repeat(2, 22px); grid-auto-rows: 22px; gap: 4px; align-content: start; margin-top: 4px; }
+.news-cal i { width: 22px; height: 22px; border-radius: 6px; background: var(--surface-2); }
+.news-cal i.is-plan { background: var(--accent-bg); outline: 2px dashed var(--accent); outline-offset: -3px; }
+.news-chips { display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: 10.5px; }
+.news-chips b { padding: 4px 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent); }
+.news-chips span { padding: 3px 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-weight: 700; }
+.news .news-lead { text-align: center; margin-bottom: 6px; }
+/* the tour's Spark card */
+.tour-art-spark { align-items: stretch; gap: 8px; }
+.tour-spark { width: 70px; height: auto; align-self: center; margin-bottom: 2px; }
+.tour-bubble { max-width: 82%; padding: 9px 12px; border-radius: 14px; font-size: 14px; text-align: left; background: var(--surface); border: 1px solid var(--border); color: var(--text); align-self: flex-start; }
+.tour-bubble.is-me { align-self: flex-end; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

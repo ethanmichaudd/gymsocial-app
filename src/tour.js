@@ -141,6 +141,16 @@ var CARDS = [
     text: "Find gyms near you on the map, check in, and see who's there right now."
   },
   {
+    tag: "Spark",
+    art: '<div class="tour-art tour-art-spark">' +
+      '<img class="tour-spark" src="spark.svg" alt="" width="120" height="120">' +
+      '<div class="tour-bubble is-me">3x8 bench at 185, then a 2 mile run</div>' +
+      '<div class="tour-bubble">Got it! It\u2019s in your log.</div>' +
+    '</div>',
+    title: "Meet Spark",
+    text: "Your workout pal. Tell it what you did and it fills in your log, or ask it to plan your week."
+  },
+  {
     tag: "Your goal",
     goal: true,
     art: '<div class="tour-art tour-art-goal"><span class="tour-big" id="tour-goal-num">3</span><span class="tour-big-label">workouts a week</span></div>',

@@ -1,16 +1,17 @@
 /**
- * The one-time "new app icon" message: who sees it, what it says, and that
- * dismissing it is permanent. Run with: npm test
+ * The one-time "What's new" message after an update (news.js): who sees it,
+ * what it says, that its buttons go where they say, and that dismissing it
+ * is permanent. Run with: npm test
  */
 import { test } from "@playwright/test";
 import { check, URL_, SCREENS } from "./support/harness.js";
 import { makeDb, install, installMaps, sessionScript } from "./support/supabase.js";
 
+const KEY = "gymsocial_news_v10_spark";
 const flat = (t) => t.replace(/\s+/g, " ").trim();
-const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
-async function open(browser, { signedIn = false, usedBefore = false, iphone = false, theme = "light", query = "" } = {}) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, serviceWorkers: "block", ...(iphone ? { userAgent: IPHONE } : {}) });
+async function open(browser, { signedIn = false, usedBefore = false, theme = "light", query = "" } = {}) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, serviceWorkers: "block" });
   const db = makeDb();
   db.showNews = true;
   db.profiles[0].settings = { theme, customEquipment: [] };
@@ -26,9 +27,9 @@ async function open(browser, { signedIn = false, usedBefore = false, iphone = fa
   return { context, page, db, errors };
 }
 const showing = (page) => page.locator("#list-modal-overlay.open #news-ok").count().then((n) => n === 1);
-const flag = (page) => page.evaluate(() => localStorage.getItem("gymsocial_news_logo_v1"));
+const flag = (page, key = KEY) => page.evaluate((k) => localStorage.getItem(k), key);
 
-test("new icon message: someone new never sees it", async ({ browser }) => {
+test("What's new: someone new never sees it (they get the tour)", async ({ browser }) => {
   const { context, page, errors } = await open(browser);
   check("new: no message on a first-ever open", !(await showing(page)));
   check("new: and it is marked so it never shows later", (await flag(page)) === "1");
@@ -39,17 +40,19 @@ test("new icon message: someone new never sees it", async ({ browser }) => {
 });
 
 for (const theme of ["light", "dark"]) {
-  test("new icon message: signed in on an iPhone (" + theme + ")", async ({ browser }) => {
-    const { context, page, errors } = await open(browser, { signedIn: true, iphone: true, theme });
+  test(`What's new: after the update, signed in (${theme})`, async ({ browser }) => {
+    const { context, page, errors } = await open(browser, { signedIn: true, theme });
     const T = theme + ": ";
-    check(T + "the message opens by itself", await showing(page) && (await page.innerText("#list-modal-title")) === "New app icon");
+    check(T + "opens by itself", await showing(page) && (await page.innerText("#list-modal-title")) === "What’s new");
     const text = flat(await page.innerText("#list-modal-body"));
-    const img = await page.evaluate(() => { const i = document.querySelector(".news-icon"); return { src: i.getAttribute("src"), ok: i.complete && i.naturalWidth === 192, alt: i.alt }; });
-    check(T + "it shows the new icon", img.src === "icon-192.png" && img.ok && /dumbbell/.test(img.alt), JSON.stringify(img));
-    check(T + "iPhone steps: remove, open in Safari, Share, Add to Home Screen, sign in", /Remove App.*Delete from Home Screen.*localhost:5199 in Safari.*Share button.*Add to Home Screen.*sign in/.test(text), text);
-    check(T + "signed in: says the workouts are safe", /saved to your account/.test(text) && !/not signed in/i.test(text), text);
-    check(T + "nothing is cut off: the button is on screen", await page.evaluate(() => { const r = document.getElementById("news-ok").getBoundingClientRect(); return r.bottom <= window.innerHeight && r.top > 0; }));
+    check(T + "three things, each with how to use it",
+      /Meet Spark, your workout pal.*Tap Spark at the top of Home or Log.*3x8 bench at 185.*Plan my week/.test(text) &&
+      /Planned workouts on your calendar.*dashed ring.*Plan a workout.*Start.*log anything you like instead/.test(text) &&
+      /Your equipment, your way.*rename it, hide it or delete it.*per hand.*per side.*total/.test(text), text);
+    check(T + "Spark's face is there", await page.evaluate(() => { const i = document.querySelector(".news .spark-img"); return !!i && i.complete && i.naturalWidth > 0; }));
     await page.screenshot({ path: `${SCREENS}/news-${theme}.png` });
+    await page.evaluate(() => { document.querySelector("#list-modal-overlay .modal-sheet").scrollTop = 9999; });
+    await page.screenshot({ path: `${SCREENS}/news-${theme}-end.png` });
 
     // not dismissed yet: closing the app and reopening shows it again
     await page.reload(); await page.waitForTimeout(2800);
@@ -59,31 +62,40 @@ for (const theme of ["light", "dark"]) {
     check(T + "Got it closes it", !(await page.locator("#list-modal-overlay.open").count()) && (await flag(page)) === "1");
     await page.reload(); await page.waitForTimeout(2800);
     check(T + "dismissed: never shown again", !(await showing(page)));
-    await page.reload(); await page.waitForTimeout(2800);
-    check(T + "...or the time after that", !(await showing(page)));
+    // Settings -> What's new shows it again on purpose
+    await page.click("#open-settings"); await page.waitForTimeout(300);
+    await page.click("#open-news"); await page.waitForTimeout(400);
+    check(T + "Settings can show it again", await showing(page));
+    await page.click("#news-ok"); await page.waitForTimeout(300);
     check(T + "no page errors", errors.length === 0, errors.join(" | "));
     await context.close();
   });
 }
 
-test("new icon message: signed out, not an iPhone, closed with Close", async ({ browser }) => {
-  const { context, page, errors } = await open(browser, { usedBefore: true });
-  const T = "signed out: ";
-  check(T + "someone who used the app before sees it", await showing(page));
-  const text = flat(await page.innerText("#list-modal-body"));
-  check(T + "warned that removing the app erases workouts on this phone", /not signed in\. Removing the app erases the workouts on this phone/.test(text), text);
-  check(T + "steps for other phones", /Add to Home screen \(or Install app\)/.test(text) && !/Safari/.test(text), text);
-  await page.click("#list-modal-close"); await page.waitForTimeout(300);
-  check(T + "the Close button also dismisses it for good", (await flag(page)) === "1");
-  await page.reload(); await page.waitForTimeout(1500);
-  check(T + "not shown again", !(await showing(page)));
-  check(T + "no page errors", errors.length === 0, errors.join(" | "));
+test("What's new: the buttons go where they say", async ({ browser }) => {
+  let { context, page, errors } = await open(browser, { signedIn: true });
+  await page.click('[data-news-go="0"]'); await page.waitForTimeout(800);
+  check("Try Spark: Spark opens", (await page.innerText("#list-modal-title")) === "Spark" && (await page.locator("#pal-input").count()) === 1 && (await flag(page)) === "1");
+  await context.close();
+
+  ({ context, page, errors } = await open(browser, { signedIn: true }));
+  await page.click('[data-news-go="2"]'); await page.waitForTimeout(800);
+  check("Open Settings: Settings, with the equipment", await page.locator('[data-edit-equip="Dumbbell"]').isVisible() && (await flag(page)) === "1");
+  check("no page errors", errors.length === 0, errors.join(" | "));
   await context.close();
 });
 
-test("new icon message: waits when the app was opened from a notification", async ({ browser }) => {
-  const { context, page } = await open(browser, { signedIn: true, query: "?inbox=1" });
-  check("link: the Inbox opens, not the message", !(await showing(page)) && (await page.innerText("#list-modal-title")) === "Inbox");
-  check("link: the message is kept for next time", (await flag(page)) === null);
+test("What's new: signed out, closed with Close; waits for a link first", async ({ browser }) => {
+  let { context, page, errors } = await open(browser, { usedBefore: true });
+  check("someone who used the app before sees it", await showing(page));
+  await page.click("#list-modal-close"); await page.waitForTimeout(300);
+  check("the Close button also dismisses it for good", (await flag(page)) === "1");
+  await page.reload(); await page.waitForTimeout(1500);
+  check("not shown again", !(await showing(page)));
+  await context.close();
+
+  ({ context, page, errors } = await open(browser, { signedIn: true, query: "?recap=1" }));
+  check("opened from a notification: that first, the news another time", !(await showing(page)) && (await flag(page)) === null);
+  check("no page errors", errors.length === 0, errors.join(" | "));
   await context.close();
 });
