@@ -53,7 +53,8 @@ function reply(status: number, body: unknown) {
 const EXERCISE = {
   type: "OBJECT",
   properties: {
-    name: { type: "STRING", description: "Exercise or activity name, spelled exactly as in the user's list when it's there" },
+    name: { type: "STRING", description: "Exercise or activity name, spelled exactly as in the user's list when it's the same exercise" },
+    said: { type: "STRING", nullable: true, description: "kind log only: the user's own words for this exercise, e.g. \"hammer curls\"" },
     cardio: { type: "BOOLEAN", description: "true for a run, ride, row, walk or other cardio activity" },
     equipment: { type: "STRING", nullable: true, description: "One of the user's equipment names, or null" },
     sets: {
@@ -101,6 +102,8 @@ const SCHEMA = {
 const RULES = `You are the workout pal inside GymSocial, a gym logging app. Be brief and friendly.
 Decide what the user wants:
 - They describe a workout they did or are doing ("3x8 bench at 185, then a 2 mile run") -> kind "log": turn exactly what they said into exercises. Never add anything they didn't say. Unknown numbers stay null.
+  Every exercise they name stays its own exercise, in their order. Use a name from their list only when it is the same exercise said differently ("bench" is Bench Press, "db press" is Dumbbell Press). Never swap in a similar one: hammer curls are not Bicep Curl, preacher curls are not Bicep Curl, skull crushers and overhead extensions are not Tricep Pushdown. Put their own words for it in "said".
+  Equipment comes from what they said (dumbbell, barbell, cable, machine) or is obvious from the exercise (pushdowns are on a cable, preacher curl machine is Machine); otherwise null.
 - They ask for a plan, a routine, a program, or what to do on some day(s) -> kind "plans": one entry per training day, dated between today and 28 days from today, never in the past, at most 14. Respect their weekly goal and how often they train. Leave rest days out.
 - Anything else -> kind "answer": at most 60 words.
 Plans:
@@ -141,14 +144,19 @@ Deno.serve(async (req) => {
   }
 
   // ---- ask Gemini ----
-  // Tried in order until one works: the model you chose, then Google's
-  // "latest Flash" name. Each first with the strict answer format, then (if
-  // Google turns the format down) with the format described in words only.
+  // Google's free models get busy ("high demand", 503) and each has its own
+  // free allowance (429), so a busy or used-up model moves on to the next:
+  // the one you chose, then Flash-Lite (lighter, usually free to answer),
+  // then Google's "latest Flash". A format Google turns down (400) is tried
+  // once more with the format described in words. A bad key stops at once.
+  // Each try gets 25 seconds and all of them 50, well inside what Supabase
+  // allows a function (past that it cuts it off with a 546).
   const prompt = `About me (JSON): ${context}\n\nMe: ${message}`;
-  const ask = (model: string, strict: boolean) => fetch(
+  const ask = (model: string, strict: boolean, ms: number) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
+      signal: AbortSignal.timeout(ms),
       headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: strict ? RULES : RULES + "\nAnswer with JSON only, in exactly this shape: " + JSON.stringify(SCHEMA) }] },
@@ -162,28 +170,39 @@ Deno.serve(async (req) => {
       }),
     },
   );
-  const models = [...new Set([MODEL, "gemini-flash-latest"])];
+  const started = Date.now();
+  const DEADLINE_MS = 50000;
+  const models = [...new Set([MODEL, "gemini-3.5-flash-lite", "gemini-flash-latest"])];
+  const tried: string[] = [];
   let res: Response | null = null;
-  let why = "";
+  let busy = false, badKey = false;
   tries: for (const model of models) {
     for (const strict of [true, false]) {
-      res = await ask(model, strict);
-      if (res.ok || res.status === 429) break tries;
-      const detail = (await res.text()).slice(0, 400);
-      why = `${model}: ${res.status} ${detail}`;
-      console.warn("Gemini", why);
-      if (res.status === 401 || res.status === 403) break tries;       // the key itself: no point trying more
-      if (res.status === 404) continue tries;                          // no such model: try the next one
+      const left = DEADLINE_MS - (Date.now() - started);
+      if (left < 3000) break tries;
+      try {
+        res = await ask(model, strict, Math.min(25000, left));
+      } catch {
+        res = null;
+        busy = true;
+        tried.push(`${model}: no answer in time`);
+        continue tries;
+      }
+      if (res.ok) break tries;
+      const detail = (await res.text()).replace(/\s+/g, " ").slice(0, 200);
+      tried.push(`${model}: ${res.status} ${detail}`);
+      console.warn("Gemini", model, res.status, detail);
+      if (res.status === 401 || res.status === 403 || /API_KEY|API key/i.test(detail)) { badKey = true; break tries; }
+      if ([429, 500, 503, 504].includes(res.status)) { busy = true; continue tries; }
+      if (res.status === 404) continue tries;          // no such model here: next one
+      // anything else (a 400): once more without the strict format
     }
   }
-  if (res && res.status === 429) return reply(503, { error: "The pal is busy right now. Try again in a minute.", code: "busy" });
   if (!res || !res.ok) {
-    const keyProblem = /API_KEY|PERMISSION_DENIED|API key/i.test(why);
-    return reply(502, {
-      error: keyProblem ? "The pal's key isn't working. Check GEMINI_API_KEY in Supabase." : "The pal couldn't answer. Try again.",
-      // Google's own words, short, to help fix it (never includes the key)
-      detail: why.replace(GEMINI_KEY, "[key]").slice(0, 300),
-    });
+    const detail = tried.join(" | ").replace(GEMINI_KEY, "[key]").slice(0, 400);
+    if (badKey) return reply(502, { error: "The pal's key isn't working. Check GEMINI_API_KEY in Supabase.", code: "key", detail });
+    if (busy) return reply(503, { error: "Google's AI is busy right now. Try again in a minute.", code: "busy", detail });
+    return reply(502, { error: "The pal couldn't answer. Try again.", detail });
   }
   const out = await res.json();
   const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";

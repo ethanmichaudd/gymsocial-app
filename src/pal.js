@@ -15,7 +15,7 @@
  */
 import { askPal, currentUser } from "./store.js";
 import {
-  activateTab, calendarDate, closeListSheet, dateInputValue, defaultUnit, dropsWeight, equipmentList,
+  activateTab, calendarDate, closeListSheet, dateInputValue, defaultUnit, dropsWeight, equipmentList, exerciseKey,
   esc, findExercise, lastSessionFor, LOADING_NOTE, metricOf, myWorkouts, openListSheet, signedOut,
   skeletonHtml, state, summarizeSets, uid
 } from "./core.js";
@@ -31,6 +31,9 @@ var DAYS_AHEAD = 28;
 
 var thread = [];          // this visit's conversation: { who: "me"|"pal", html, kind, data }
 var busy = false;
+var waitNote = "";        // shown in the "typing" bubble while it waits to ask again
+var retryAsk = null;
+var RETRY_MS = 6000;
 
 /* ---------- what the pal is told about you ----------
    Names and numbers only: your exercises, equipment, goal, and the last six
@@ -83,6 +86,19 @@ function lastTop(exerciseId, equipment) {
   return top;
 }
 
+var EQUIP_WORD = /\b(dumbbells?|db|barbells?|bb|cables?|machines?|smith|bodyweight|bw|ez)\b/g;
+function words(s) {
+  return exerciseKey(String(s || "").toLowerCase().replace(EQUIP_WORD, " ").replace(/\b(with|on|the|a|of)\b/g, " "))
+    .split(" ").filter(Boolean);
+}
+/* "bench" and "Bench Press", or "curls" and "Bicep Curl": one inside the other. */
+function sameExercise(a, b) {
+  var A = words(a), B = words(b);
+  if (!A.length || !B.length) return true;
+  var inside = function (x, y) { return x.every(function (w) { return y.indexOf(w) !== -1; }); };
+  return inside(A, B) || inside(B, A);
+}
+
 function toBlock(item, forPlan) {
   if (!item || !item.name) return null;
   var unit = defaultUnit();
@@ -96,7 +112,11 @@ function toBlock(item, forPlan) {
       intensity: null, heartRate: null, steps: null, prefill: true
     }] };
   }
-  var hit = exerciseFromWords(item.name, item.equipment);
+  // the pal sometimes "matches" hammer curls to your Bicep Curl: what you
+  // said wins when it isn't the same exercise (one name inside the other)
+  var name = item.name;
+  if (!forPlan && item.said && !sameExercise(item.said, item.name)) name = item.said;
+  var hit = exerciseFromWords(name, item.equipment);
   if (!hit) return null;
   var blk = { exerciseId: hit.exObj.id, metric: hit.exObj.metric === "time" ? "time" : "reps", equipment: hit.equipment };
   // a plan never jumps more than about 5% over what you last lifted
@@ -139,8 +159,10 @@ function blockLine(blk) {
 
 /* ---------- the sheet ---------- */
 
-function bubble(entry) {
-  return '<div class="pal-msg is-' + entry.who + (entry.error ? " is-error" : "") + '">' + entry.html + '</div>';
+function bubble(entry, i) {
+  return '<div class="pal-msg is-' + entry.who + (entry.error ? " is-error" : "") + '">' + entry.html +
+    (entry.retry != null && i === thread.length - 1 ? '<button type="button" class="pal-retry" data-pal-retry>Try again</button>' : '') +
+  '</div>';
 }
 
 function planCardsHtml(entry) {
@@ -177,10 +199,11 @@ function threadHtml() {
     return '<div class="pal-hello"><strong>' + SPARK + ' Hi! I can plan your training or log a workout for you.</strong>' +
       '<span>Plans go on your calendar as planned days, so they never get in the way of what you log.</span></div>';
   }
-  return thread.map(function (t) {
+  return thread.map(function (t, i) {
     var extra = t.kind === "plans" ? planCardsHtml(t) : t.kind === "log" ? logCardHtml(t) : "";
-    return bubble(t) + (extra ? '<div class="pal-extra">' + extra + '</div>' : '');
-  }).join("") + (busy ? '<div class="pal-msg is-pal is-typing">' + LOADING_NOTE + skeletonHtml("row", 1) + '</div>' : '');
+    return bubble(t, i) + (extra ? '<div class="pal-extra">' + extra + '</div>' : '');
+  }).join("") + (busy ? '<div class="pal-msg is-pal is-typing">' +
+    (waitNote ? '<span class="pal-wait" role="status">' + esc(waitNote) + '</span>' : LOADING_NOTE) + skeletonHtml("row", 1) + '</div>' : '');
 }
 
 var CHIPS = [
@@ -218,15 +241,14 @@ export function openPal(opts) {
   el.querySelectorAll("[data-pal-chip]").forEach(function (b) {
     b.addEventListener("click", function () { input.value = b.getAttribute("data-pal-chip"); input.focus(); });
   });
-  var send = function () {
-    var text = input.value.trim();
-    if (!text || busy) return;
-    input.value = "";
-    thread.push({ who: "me", html: esc(text) });
+  /* Google's free AI gets busy at peak times: the pal waits a few seconds
+     and asks once more on its own, then offers a Try again button. */
+  var ask = function (text, retried) {
     busy = true;
     draw(el);
     askPal(text, aboutYou()).then(function (res) {
       busy = false;
+      waitNote = "";
       var msg = esc(res.message || "");
       if (res.kind === "plans") {
         var plans = toPlans(res.plans);
@@ -236,17 +258,34 @@ export function openPal(opts) {
         var blocks = (res.exercises || []).map(function (x) { return toBlock(x, false); }).filter(Boolean);
         thread.push(blocks.length
           ? { who: "pal", kind: "log", data: blocks, html: msg || "Here's what I got." }
-          : { who: "pal", html: "I couldn't turn that into sets. Try something like “3x8 bench at 185”." });
+          : { who: "pal", html: "I couldn't turn that into sets. Try something like \u201c3x8 bench at 185\u201d." });
       } else {
         thread.push({ who: "pal", html: msg || "Hmm, I'm not sure." });
       }
       draw(el);
     }, function (err) {
+      if (err.code === "busy" && !retried) {
+        waitNote = "Google's AI is busy. Trying again in a few seconds\u2026";
+        draw(el);
+        setTimeout(function () { ask(text, true); }, RETRY_MS);
+        return;
+      }
       busy = false;
-      thread.push({ who: "pal", error: true, html: esc(err.message || "The pal couldn't answer. Try again.") +
-        (err.detail ? '<span class="pal-detail">' + esc(err.detail) + '</span>' : '') });
+      waitNote = "";
+      thread.push({ who: "pal", error: true, retry: err.code === "busy" || err.code === "net" ? text : null,
+        html: esc(err.message || "The pal couldn't answer. Try again.") +
+          // the technical reason, only when it would help fix something
+          (err.detail && err.code !== "busy" ? '<span class="pal-detail">' + esc(err.detail) + '</span>' : '') });
       draw(el);
     });
+  };
+  retryAsk = function (text) { ask(text, false); };
+  var send = function () {
+    var text = input.value.trim();
+    if (!text || busy) return;
+    input.value = "";
+    thread.push({ who: "me", html: esc(text) });
+    ask(text, false);
   };
   el.querySelector("#pal-send").addEventListener("click", send);
   input.addEventListener("keydown", function (e) {
@@ -266,6 +305,13 @@ function draw(el) {
       entry.data.splice(Number(b.getAttribute("data-pal-drop")), 1);
       draw(el);
     });
+  });
+  var again = box.querySelector("[data-pal-retry]");
+  if (again) again.addEventListener("click", function () {
+    var last = thread[thread.length - 1];
+    if (!last || last.retry == null || busy || !retryAsk) return;
+    thread.pop();                      // the error goes; the question stays
+    retryAsk(last.retry);
   });
   var add = box.querySelector("[data-pal-add]");
   if (add) add.addEventListener("click", function () {

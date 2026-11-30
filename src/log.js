@@ -1562,7 +1562,10 @@ export function exerciseFromWords(name, equipment) {
     ensureEquipment(parsed.equipment);
     return { exObj: findOrCreateExercise(parsed.base), equipment: parsed.equipment };
   }
-  return { exObj: findOrCreateExercise(raw), equipment: equip };
+  // a new one is named in the singular, like the rest ("Hammer Curls" -> Hammer Curl)
+  var parts = raw.split(" ");
+  parts[parts.length - 1] = singularWord(parts[parts.length - 1]);
+  return { exObj: findOrCreateExercise(parts.join(" ")), equipment: equip };
 }
 
 /* The pal's "log this": into the workout you're logging (or a new one). */

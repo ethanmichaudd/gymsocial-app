@@ -2478,3 +2478,5 @@
 .pal-fine { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--text-faint); }
 .pal-big { font-size: 30px; color: var(--accent); }
 .pal-detail { display: block; margin-top: 6px; font-size: 11.5px; line-height: 1.35; color: var(--text-faint); word-break: break-word; }
+.pal-retry { display: block; margin-top: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--accent-strong); font-family: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.pal-wait { display: block; padding: 4px 6px 2px; font-size: 13px; color: var(--text-muted); }

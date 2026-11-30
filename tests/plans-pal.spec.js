@@ -246,3 +246,47 @@ for (const theme of ["light", "dark"]) test(`Equipment: name, load style, hide, 
   check(T + "no console errors", errors.length === 0, errors.join(" || "));
   await context.close();
 });
+
+test("Workout pal: Google busy, it asks again by itself, then offers Try again", async ({ browser }) => {
+  let n = 0;
+  const busy = { status: 503, body: { error: "Google's AI is busy right now. Try again in a minute.", code: "busy", detail: "gemini: 503 high demand" } };
+  // busy, busy (after its own retry), then fine when you tap Try again
+  const { context, page, db, errors } = await open(browser, { reply: () => (++n <= 2 ? busy : { kind: "answer", message: "Back now! What should we plan?" }) });
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  await page.fill("#pal-input", "Plan my week"); await page.click("#pal-send"); await page.waitForTimeout(800);
+  check("busy: says it'll try again, no error yet", /busy\. Trying again/.test(await page.innerText(".pal-thread")) && (await page.locator(".pal-msg.is-error").count()) === 0);
+  await page.waitForTimeout(6800);
+  check("asked once more by itself, then: busy, with Try again (no technical text)", db.pal.length === 2 && /busy right now/.test(await page.innerText(".pal-msg.is-error")) &&
+    (await page.locator("[data-pal-retry]").count()) === 1 && (await page.locator(".pal-detail").count()) === 0);
+  await page.click("[data-pal-retry]"); await page.waitForTimeout(800);
+  check("Try again: the answer, and the error is gone", /Back now/.test(await page.innerText(".pal-thread")) && (await page.locator(".pal-msg.is-error").count()) === 0 && db.pal.length === 3);
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Workout pal: what you said wins over a look-alike from your list", async ({ browser }) => {
+  // the AI "matched" everything to Bicep Curl and Tricep Pushdown (as it did on a real phone)
+  const set4 = (reps, weight) => [1, 2, 3, 4].map(() => ({ reps, weight }));
+  const reply = () => ({
+    kind: "log", message: "Arm day, got it.",
+    exercises: [
+      { name: "Bicep Curl", said: "barbell curl", cardio: false, equipment: "Barbell", sets: set4(10, 65) },
+      { name: "Tricep Pushdown", said: "skull crushers", cardio: false, equipment: "Barbell", sets: set4(10, 60) },
+      { name: "Bicep Curl", said: "hammer curls with dumbbells", cardio: false, equipment: "Dumbbell", sets: set4(12, 30) },
+      { name: "Tricep Pushdown", said: "cable tricep pushdown", cardio: false, equipment: "Cable", sets: set4(15, 50) },
+      { name: "Bicep Curl", said: "preacher curl machine", cardio: false, equipment: "Machine", sets: set4(10, 70) },
+      { name: "Tricep Pushdown", said: "overhead dumbbell extension", cardio: false, equipment: "Dumbbell", sets: set4(12, 45) },
+    ],
+  });
+  const { context, page, errors } = await open(browser, { reply });
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  await page.fill("#pal-input", "Log my arm day"); await page.click("#pal-send"); await page.waitForTimeout(800);
+  const lines = await page.locator(".pal-extra .pal-plan-ex").allInnerTexts();
+  const names = lines.map((l) => l.split(" · ")[0]);
+  check("six different exercises, as you said them", names.join(" | ") ===
+    "Bicep Curl (Barbell) | Skull Crusher (Barbell) | Hammer Curl (Dumbbell) | Tricep Pushdown (Cable) | Preacher Curl (Machine) | Overhead Extension (Dumbbell)", names.join(" | "));
+  await page.click("[data-pal-log]"); await page.waitForTimeout(500);
+  check("24 sets in the log", (await page.locator("#exercise-blocks .set-v1").count()) === 24);
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
