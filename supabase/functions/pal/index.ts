@@ -141,32 +141,56 @@ Deno.serve(async (req) => {
   }
 
   // ---- ask Gemini ----
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+  // Tried in order until one works: the model you chose, then Google's
+  // "latest Flash" name. Each first with the strict answer format, then (if
+  // Google turns the format down) with the format described in words only.
+  const prompt = `About me (JSON): ${context}\n\nMe: ${message}`;
+  const ask = (model: string, strict: boolean) => fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: RULES }] },
-        contents: [{ role: "user", parts: [{ text: `About me (JSON): ${context}\n\nMe: ${message}` }] }],
+        systemInstruction: { parts: [{ text: strict ? RULES : RULES + "\nAnswer with JSON only, in exactly this shape: " + JSON.stringify(SCHEMA) }] },
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.4,
-          maxOutputTokens: 4096,
+          maxOutputTokens: 8192,
           responseMimeType: "application/json",
-          responseSchema: SCHEMA,
+          ...(strict ? { responseSchema: SCHEMA } : {}),
         },
       }),
     },
   );
-  if (res.status === 429) return reply(503, { error: "The pal is busy right now. Try again in a minute.", code: "busy" });
-  if (!res.ok) {
-    console.warn("Gemini", res.status, (await res.text()).slice(0, 500));
-    return reply(502, { error: "The pal couldn't answer. Try again." });
+  const models = [...new Set([MODEL, "gemini-flash-latest"])];
+  let res: Response | null = null;
+  let why = "";
+  tries: for (const model of models) {
+    for (const strict of [true, false]) {
+      res = await ask(model, strict);
+      if (res.ok || res.status === 429) break tries;
+      const detail = (await res.text()).slice(0, 400);
+      why = `${model}: ${res.status} ${detail}`;
+      console.warn("Gemini", why);
+      if (res.status === 401 || res.status === 403) break tries;       // the key itself: no point trying more
+      if (res.status === 404) continue tries;                          // no such model: try the next one
+    }
+  }
+  if (res && res.status === 429) return reply(503, { error: "The pal is busy right now. Try again in a minute.", code: "busy" });
+  if (!res || !res.ok) {
+    const keyProblem = /API_KEY|PERMISSION_DENIED|API key/i.test(why);
+    return reply(502, {
+      error: keyProblem ? "The pal's key isn't working. Check GEMINI_API_KEY in Supabase." : "The pal couldn't answer. Try again.",
+      // Google's own words, short, to help fix it (never includes the key)
+      detail: why.replace(GEMINI_KEY, "[key]").slice(0, 300),
+    });
   }
   const out = await res.json();
   const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";
   let answer;
-  try { answer = JSON.parse(text); } catch {
+  // without the strict format a model sometimes wraps it in ```json fences
+  const bare = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  try { answer = JSON.parse(bare); } catch {
     return reply(502, { error: "The pal got muddled. Try saying it another way." });
   }
   if (!answer || !["plans", "log", "answer"].includes(answer.kind)) {

@@ -243,7 +243,8 @@ export function openPal(opts) {
       draw(el);
     }, function (err) {
       busy = false;
-      thread.push({ who: "pal", error: true, html: esc(err.message || "The pal couldn't answer. Try again.") });
+      thread.push({ who: "pal", error: true, html: esc(err.message || "The pal couldn't answer. Try again.") +
+        (err.detail ? '<span class="pal-detail">' + esc(err.detail) + '</span>' : '') });
       draw(el);
     });
   };

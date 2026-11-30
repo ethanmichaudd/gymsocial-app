@@ -1589,6 +1589,10 @@ export async function askPal(message, context) {
   try { body = await res.json(); } catch (e) { /* not JSON: handled below */ }
   // not deployed yet: Supabase answers 404 for a function that doesn't exist
   if (res.status === 404) throw fail("The workout pal isn't switched on yet.", "off");
-  if (!res.ok) throw fail((body && body.error) || "The pal couldn't answer. Try again.", (body && body.code) || "net");
+  if (!res.ok) {
+    const e = fail((body && body.error) || "The pal couldn't answer. Try again.", (body && body.code) || "net");
+    e.detail = (body && body.detail) || "HTTP " + res.status;     // shown small, to help fix it
+    throw e;
+  }
   return body;
 }
