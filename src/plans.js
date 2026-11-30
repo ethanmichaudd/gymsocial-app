@@ -93,7 +93,7 @@ export function newPlan(dateStr) {
   openEditPlan({ id: null, date: dateStr, title: "", kind: "lift", exercises: [], source: "you" });
 }
 
-var SPARK = '<span class="pal-spark" aria-hidden="true">&#10022;</span>';
+var SPARK = '<img class="spark-img is-xs" src="spark.svg" alt="" width="120" height="120">';
 
 /* What's planned, with Start / Edit / Move / Delete. */
 export function openPlan(id) {

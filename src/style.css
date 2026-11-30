@@ -2480,3 +2480,18 @@
 .pal-detail { display: block; margin-top: 6px; font-size: 11.5px; line-height: 1.35; color: var(--text-faint); word-break: break-word; }
 .pal-retry { display: block; margin-top: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--accent-strong); font-family: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
 .pal-wait { display: block; padding: 4px 6px 2px; font-size: 13px; color: var(--text-muted); }
+
+/* Spark, the workout pal's face */
+.spark-img { display: inline-block; flex-shrink: 0; height: auto; vertical-align: middle; }
+.spark-img.is-btn { width: 26px; margin: -2px 0 0 -6px; }
+#log-pal .spark-img.is-btn { margin: -2px 0 0 0; }
+.spark-img.is-sm { width: 30px; margin-top: 2px; }
+.spark-img.is-lg { width: 72px; align-self: center; margin-bottom: 4px; }
+.spark-img.is-xs { width: 18px; margin: -3px 2px 0 0; }
+.spark-img.is-ring { width: 24px; }
+.pal-row { display: flex; align-items: flex-start; gap: 6px; }
+.pal-row .pal-msg { max-width: calc(86% - 36px); }
+.pal-hello { align-items: center; text-align: center; }
+#log-pal, #home-pal { width: 42px; height: 42px; padding: 0; justify-content: center; }
+#home-pal .spark-img.is-btn, #log-pal .spark-img.is-btn { width: 30px; margin: -2px 0 0 0; }
+.signin-card .spark-img.is-lg { display: block; margin: 0 auto 6px; }

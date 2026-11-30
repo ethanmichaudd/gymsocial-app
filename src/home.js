@@ -252,7 +252,8 @@ export function renderHomeDay() {
   var dayPlans = plansForKey(key);
   var planRows = dayPlans.map(function (p) {
     return '<button class="home-day-row is-plan" data-day-plan="' + esc(p.id) + '">' +
-      '<span class="home-plan-ring">' + (p.doneId ? "&#10003;" : p.source === "ai" ? "&#10022;" : "") + '</span>' +
+      '<span class="home-plan-ring">' + (p.doneId ? "&#10003;"
+        : p.source === "ai" ? '<img class="spark-img is-ring" src="spark.svg" alt="" width="120" height="120">' : "") + '</span>' +
       '<span class="person-body">' +
         '<span class="person-name">' + (p.doneId ? "Done" : "Planned") + ' <span class="home-day-title">' + esc(p.title || "Workout") + '</span></span>' +
         '<span class="person-sub">' + esc(planSummary(p)) + '</span>' +
@@ -263,7 +264,7 @@ export function renderHomeDay() {
   var planIt = canPlan
     ? '<div class="home-plan-actions">' +
         '<button class="btn btn-ghost" id="day-plan">+ Plan a workout</button>' +
-        '<button class="btn btn-ghost" id="day-pal"><span class="pal-spark">&#10022;</span> Plan with your pal</button>' +
+        '<button class="btn btn-ghost" id="day-pal"><img class="spark-img is-xs" src="spark.svg" alt="" width="120" height="120"> Plan with Spark</button>' +
       '</div>'
     : '';
 

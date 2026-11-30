@@ -25,6 +25,10 @@ import { addPlans, allPlans, planDate } from "./plans.js";
 import { setCalendarMonth } from "./home.js";
 
 var SPARK = '<span class="pal-spark" aria-hidden="true">&#10022;</span>';
+/* Spark, the pal's face (public/spark.svg), in three sizes. */
+export function sparkImg(size) {
+  return '<img class="spark-img is-' + size + '" src="spark.svg" alt="" width="120" height="120">';
+}
 var SEND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" ' +
   'stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
 var DAYS_AHEAD = 28;
@@ -160,9 +164,11 @@ function blockLine(blk) {
 /* ---------- the sheet ---------- */
 
 function bubble(entry, i) {
-  return '<div class="pal-msg is-' + entry.who + (entry.error ? " is-error" : "") + '">' + entry.html +
+  var msg = '<div class="pal-msg is-' + entry.who + (entry.error ? " is-error" : "") + '">' + entry.html +
     (entry.retry != null && i === thread.length - 1 ? '<button type="button" class="pal-retry" data-pal-retry>Try again</button>' : '') +
   '</div>';
+  // Spark's replies come with Spark's face
+  return entry.who === "pal" ? '<div class="pal-row">' + sparkImg("sm") + msg + '</div>' : msg;
 }
 
 function planCardsHtml(entry) {
@@ -196,14 +202,14 @@ function logCardHtml(entry) {
 
 function threadHtml() {
   if (!thread.length) {
-    return '<div class="pal-hello"><strong>' + SPARK + ' Hi! I can plan your training or log a workout for you.</strong>' +
+    return '<div class="pal-hello">' + sparkImg("lg") + '<strong>Hi, I\u2019m Spark! I can plan your training or log a workout for you.</strong>' +
       '<span>Plans go on your calendar as planned days, so they never get in the way of what you log.</span></div>';
   }
   return thread.map(function (t, i) {
     var extra = t.kind === "plans" ? planCardsHtml(t) : t.kind === "log" ? logCardHtml(t) : "";
     return bubble(t, i) + (extra ? '<div class="pal-extra">' + extra + '</div>' : '');
-  }).join("") + (busy ? '<div class="pal-msg is-pal is-typing">' +
-    (waitNote ? '<span class="pal-wait" role="status">' + esc(waitNote) + '</span>' : LOADING_NOTE) + skeletonHtml("row", 1) + '</div>' : '');
+  }).join("") + (busy ? '<div class="pal-row">' + sparkImg("sm") + '<div class="pal-msg is-pal is-typing">' +
+    (waitNote ? '<span class="pal-wait" role="status">' + esc(waitNote) + '</span>' : LOADING_NOTE) + skeletonHtml("row", 1) + '</div></div>' : '');
 }
 
 var CHIPS = [
@@ -214,15 +220,15 @@ var CHIPS = [
 
 export function openPal(opts) {
   if (signedOut() || !currentUser()) {
-    var s = openListSheet("Workout pal", '<div class="signin-card is-flat">' +
-      '<div class="signin-card-icon pal-big">&#10022;</div>' +
-      '<div class="signin-card-title">Your workout pal</div>' +
+    var s = openListSheet("Spark", '<div class="signin-card is-flat">' +
+      sparkImg("lg") +
+      '<div class="signin-card-title">Spark, your workout pal</div>' +
       '<p class="signin-card-text">Plans your week and logs workouts from a sentence. Sign in to use it.</p>' +
       '<button class="btn btn-primary btn-block" data-open-auth="signin">Sign in</button></div>');
     s.querySelector("[data-open-auth]").addEventListener("click", closeListSheet);
     return;
   }
-  var el = openListSheet("Workout pal", '<div class="pal">' +
+  var el = openListSheet("Spark", '<div class="pal">' +
     '<div class="pal-thread" id="pal-thread"></div>' +
     '<div class="pal-chips" id="pal-chips">' + CHIPS.map(function (c) {
       return '<button type="button" class="pal-chip" data-pal-chip="' + esc(c.replace(/^Log: /, "")) + '">' + esc(c) + '</button>';
