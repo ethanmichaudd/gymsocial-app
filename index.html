@@ -78,7 +78,10 @@
     <section class="screen" id="screen-log">
       <div class="screen-head settings-head">
         <div><h1>Log Workout</h1><p>Check in, add what you trained, save it.</p></div>
-        <button class="modal-close is-link log-cancel" id="log-cancel">Cancel</button>
+        <div class="log-head-actions">
+          <button type="button" class="pal-btn" id="log-pal" aria-label="Workout pal"><span class="pal-spark" aria-hidden="true">&#10022;</span></button>
+          <button class="modal-close is-link log-cancel" id="log-cancel">Cancel</button>
+        </div>
       </div>
       <div class="segmented log-kind" id="log-kind">
         <button class="seg-btn selected" data-kind="lift">Lift</button>
@@ -222,7 +225,9 @@
 
     <!-- HOME -->
     <section class="screen active" id="screen-home">
-      <div class="screen-head"><h1 id="home-greeting">Your Training</h1></div>
+      <div class="screen-head settings-head home-head"><h1 id="home-greeting">Your Training</h1>
+        <button type="button" class="pal-btn" id="home-pal" aria-label="Workout pal"><span class="pal-spark" aria-hidden="true">&#10022;</span> Pal</button>
+      </div>
 
       <div class="stat-grid" id="profile-stats"></div>
       <div id="goal-bar"></div>
@@ -436,11 +441,11 @@
 <div class="modal-overlay" id="edit-modal-overlay">
   <div class="modal-sheet">
     <div class="modal-head">
-      <h2 style="font-size:19px;">Edit Workout</h2>
+      <h2 style="font-size:19px;" id="edit-modal-title">Edit Workout</h2>
       <button class="modal-close" id="edit-modal-close">Cancel</button>
     </div>
 
-    <div class="field">
+    <div class="field" data-not-plan>
       <label class="field-label" for="edit-gym">Gym</label>
       <select id="edit-gym"></select>
     </div>
@@ -448,7 +453,7 @@
     <div class="field">
       <label class="field-label" for="edit-date">Date</label>
       <input type="date" id="edit-date">
-      <div class="time-row">
+      <div class="time-row" data-not-plan>
         <div>
           <label class="field-label" for="edit-start">Start</label>
           <input type="time" id="edit-start">
@@ -466,12 +471,12 @@
       <input type="text" id="edit-title" placeholder="e.g. Push Day">
     </div>
 
-    <div class="field">
+    <div class="field" data-not-plan>
       <label class="field-label" for="edit-calories">Calories burned</label>
       <input type="number" inputmode="numeric" id="edit-calories" placeholder="From your watch or tracker">
     </div>
 
-    <div class="field">
+    <div class="field" data-not-plan>
       <label class="field-label">Photo</label>
       <div class="photo-field" id="edit-photo"></div>
     </div>

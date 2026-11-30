@@ -1,0 +1,248 @@
+/**
+ * Planned workouts (plans.js), the workout pal (pal.js) and editing a piece
+ * of equipment (settings.js).
+ *
+ * Runs the real app in a phone-sized browser against the stand-in Supabase
+ * in tests/support/supabase.js. The pal's answers come from db.palReply.
+ */
+import { test } from "@playwright/test";
+import { check, URL_, SCREENS } from "./support/harness.js";
+import { makeDb, install, installMaps, sessionScript } from "./support/supabase.js";
+
+async function open(browser, { signedIn = true, theme = "light", reply = null, palOff = false } = {}) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  const db = makeDb();
+  db.profiles[0].settings = { theme, customEquipment: [] };
+  if (reply) db.palReply = reply;
+  if (palOff) db.palOff = true;
+  await install(context, db); await installMaps(context, db);
+  if (signedIn) await context.addInitScript(sessionScript());
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on("pageerror", (e) => errors.push("PAGEERROR " + e.message));
+  await page.goto(URL_);
+  await page.waitForTimeout(signedIn ? 2800 : 1200);
+  if (!signedIn && theme === "dark") { await page.click("#open-settings"); await page.click('[data-theme-set="dark"]'); await page.click("#open-settings"); }
+  return { context, page, db, errors };
+}
+const shot = (page, name) => page.screenshot({ path: `${SCREENS}/${name}.png` });
+const flat = (t) => t.replace(/\s+/g, " ").trim();
+const state = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("gymsocial_v1")));
+const mine = (st) => st.workouts.filter((w) => w.userId === st.me.id);
+// the "Nice work" sheet after saving
+const closeSummary = async (page) => { if (await page.locator("#list-modal-overlay.open").count()) { await page.click("#list-modal-close"); await page.waitForTimeout(300); } };
+const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const dayKey = (d) => d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+const inDays = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+
+/* Shows the month a day is in (from whatever month is showing), then taps it. */
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+async function tapDay(page, d) {
+  const [name, year] = (await page.textContent("#cal-month")).trim().split(" ");
+  const ahead = (d.getFullYear() - Number(year)) * 12 + d.getMonth() - MONTHS.indexOf(name);
+  for (let i = 0; i < Math.abs(ahead); i++) { await page.click(ahead > 0 ? "#cal-next" : "#cal-prev"); await page.waitForTimeout(150); }
+  await page.click(`[data-cal-day="${dayKey(d)}"]`); await page.waitForTimeout(250);
+}
+
+for (const theme of ["light", "dark"]) test(`Planned workouts by hand (${theme})`, async ({ browser }) => {
+  const { context, page, errors } = await open(browser, { theme });
+  const T = theme + ": ";
+  const day = inDays(2);
+  await tapDay(page, day);
+  check(T + "a day ahead can be tapped, and offers to plan it", await page.locator("#day-plan").isVisible() && await page.locator("#day-pal").isVisible());
+  await page.click("#day-plan"); await page.waitForTimeout(400);
+  check(T + "the plan sheet: the edit sheet without gym, times, calories or photo",
+    (await page.innerText("#edit-modal-title")) === "Plan a workout" &&
+    await page.locator("#edit-gym").isHidden() && await page.locator("#edit-start").isHidden() &&
+    await page.locator("#edit-calories").isHidden() && await page.locator("#edit-photo").isHidden() &&
+    await page.locator("#edit-delete-btn").isHidden() && (await page.inputValue("#edit-date")) === ymd(day));
+  await page.fill("#edit-title", "Leg Day");
+  await page.click("#edit-add-exercise-btn"); await page.waitForTimeout(300);
+  await page.fill("#exercise-search", "Back Squat"); await page.waitForTimeout(300);
+  await page.locator("#exercise-modal-list .picker-row:not(.is-create)").first().click(); await page.waitForTimeout(300);
+  await page.locator("#edit-exercise-blocks .set-v1").first().fill("5");
+  await page.locator("#edit-exercise-blocks .set-v2").first().fill("250");
+  await shot(page, `plan-${theme}-1-new`);
+  await page.click("#edit-save-btn"); await page.waitForTimeout(500);
+  let st = await state(page);
+  const plan = (st.settings.plans || [])[0];
+  check(T + "saved as a plan, not a workout", !!plan && plan.title === "Leg Day" && plan.date === ymd(day) && plan.exercises[0].sets[0].weight === 250 && mine(st).length === 1, JSON.stringify(plan));
+  check(T + "a dashed ring on that day", (await page.locator(`[data-cal-day="${dayKey(day)}"] .cal-plan`).count()) === 1);
+  check(T + "the day lists it", /Planned Leg Day/.test(flat(await page.innerText("#home-day"))) && /1 exercise/.test(await page.innerText("#home-day")));
+  await shot(page, `plan-${theme}-2-calendar`);
+
+  // ---- open it ----
+  await page.click("[data-day-plan]"); await page.waitForTimeout(400);
+  const sheet = flat(await page.innerText("#list-modal-body"));
+  check(T + "tap it: what's planned, with Start, Edit, Move and Delete", /PLANNED/i.test(sheet) && /Leg Day/.test(sheet) && /Back Squat \(Barbell\) · 5 @ 250lb/.test(sheet) &&
+    await page.locator("#plan-start").isVisible() && await page.locator("#plan-edit").isVisible() && (await page.locator("#plan-move").count()) === 1, sheet);
+  await shot(page, `plan-${theme}-3-view`);
+  // move it a day later
+  const later = inDays(3);
+  await page.locator("#plan-move").fill(ymd(later)); await page.waitForTimeout(400);
+  st = await state(page);
+  check(T + "Move: a new day", st.settings.plans[0].date === ymd(later));
+  await page.click("#list-modal-close"); await page.waitForTimeout(250);
+
+  // ---- logging something else leaves it alone ----
+  await page.click('[data-tab="log"]'); await page.waitForTimeout(300);
+  await page.click('#log-kind [data-kind="cardio"]'); await page.waitForTimeout(300);
+  await page.fill(".is-cardio .c-m", "20");
+  await page.click("#finish-workout-btn"); await page.waitForTimeout(300);
+  if (await page.locator("#time-overlay.open").count()) { await page.click("#time-ok"); await page.waitForTimeout(250); }
+  await page.click("#save-workout-btn"); await page.waitForTimeout(800);
+  await closeSummary(page);
+  st = await state(page);
+  check(T + "a run logged meanwhile doesn't touch the plan", mine(st).length === 2 && !st.settings.plans[0].doneId);
+
+  // ---- Start it ----
+  await page.click('[data-tab="home"]'); await page.waitForTimeout(300);
+  await tapDay(page, later);
+  await page.click("[data-day-plan]"); await page.waitForTimeout(300);
+  await page.click("#plan-start"); await page.waitForTimeout(500);
+  check(T + "Start: the log fills in with the plan", (await page.inputValue("#log-title")) === "Leg Day" &&
+    (await page.locator("#exercise-blocks .exercise-block").count()) === 1 &&
+    (await page.locator("#exercise-blocks .set-v2").first().inputValue()) === "250");
+  await page.click("#finish-workout-btn"); await page.waitForTimeout(300);
+  if (await page.locator("#time-overlay.open").count()) { await page.click("#time-ok"); await page.waitForTimeout(250); }
+  await page.click("#save-workout-btn"); await page.waitForTimeout(800);
+  st = await state(page);
+  check(T + "saved: the plan is done, linked to the workout", !!st.settings.plans[0].doneId && st.workouts.some((w) => w.id === st.settings.plans[0].doneId && w.title === "Leg Day"));
+  await closeSummary(page);
+  check(T + "and its ring is gone", (await page.locator(".cal-plan").count()) === 0);
+  check(T + "no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Workout pal: a plan goes on the calendar", async ({ browser }) => {
+  const d1 = ymd(inDays(1)), d3 = ymd(inDays(3)), past = ymd(inDays(-2));
+  const reply = () => ({
+    kind: "plans",
+    message: "Here's a simple week: legs, then an easy run.",
+    plans: [
+      { date: d1, title: "Leg Day", note: "Heavy but clean.", exercises: [
+        { name: "back squat", cardio: false, equipment: "Barbell", sets: [{ reps: 5, weight: 400 }, { reps: 5, weight: 400 }] },
+        { name: "dumbbell lunges", cardio: false, equipment: null, sets: [{ reps: 10, weight: 30 }] }] },
+      { date: d3, title: "Easy Run", exercises: [{ name: "Run", cardio: true, minutes: 30, distance: 3, distUnit: "mi" }] },
+      { date: past, title: "Yesterday's", exercises: [{ name: "Run", cardio: true, minutes: 20 }] },
+    ],
+  });
+  const { context, page, db, errors } = await open(browser, { reply });
+  await page.click("#home-pal"); await page.waitForTimeout(400);
+  const intro = flat(await page.innerText("#list-modal-body"));
+  check("✦ Pal opens: hello, ideas, and the fine print about Gemini", /plan your training or log a workout/i.test(intro) && (await page.locator(".pal-chip").count()) === 3 && /Google Gemini/.test(intro) && /Not medical advice/.test(intro), intro);
+  await shot(page, "pal-1-hello");
+  await page.click(".pal-chip >> nth=0"); await page.waitForTimeout(100);
+  check("an idea fills the box", (await page.inputValue("#pal-input")) === "Plan my week");
+  await page.click("#pal-send"); await page.waitForTimeout(900);
+  const sent = (db.pal || [])[0];
+  check("sent: what you typed, your exercise names, signed in", !!sent && sent.body.message === "Plan my week" && sent.body.context.exercises.includes("Back Squat") &&
+    /^Bearer /.test(sent.auth) && Array.isArray(sent.body.context.recent) && sent.body.context.recent.length >= 1, JSON.stringify(sent && sent.body.context).slice(0, 300));
+  check("sent: nothing about friends or gyms", !/Maya|Planet Fitness|BU FitRec/.test(JSON.stringify(sent.body.context)));
+  const cards = await page.locator(".pal-plan").allInnerTexts();
+  check("two plan cards: a day in the past is left out", cards.length === 2 && !/Yesterday/.test(cards.join(" ")), cards.join(" | "));
+  check("matched to your own exercises; dumbbell lunges → Lunge on Dumbbell", /Back Squat \(Barbell\)/.test(cards[0]) && /Lunge \(Dumbbell\)/.test(cards[0]), cards[0]);
+  check("a planned weight is capped near what you last lifted (245 → 257.5, not 400)", /257\.5/.test(cards[0]) && !/400/.test(cards[0]), cards[0]);
+  await shot(page, "pal-2-plan");
+  await page.click("[data-pal-add]"); await page.waitForTimeout(400);
+  let st = await state(page);
+  check("Add: both on your calendar, marked as from the pal", st.settings.plans.length === 2 && st.settings.plans.every((p) => p.source === "ai") && mine(st).length === 1);
+  check("and it says where they went", /On your calendar/.test(await page.innerText("#list-modal-body")));
+  await page.click("[data-pal-cal]"); await page.waitForTimeout(400);
+  check("See my calendar: rings on those days", (await page.locator(".cal-plan").count()) >= 1 && (await page.locator(".cal-day.is-planned").count()) >= 1);
+  await shot(page, "pal-3-calendar");
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Workout pal: log a workout from a sentence", async ({ browser }) => {
+  const reply = () => ({
+    kind: "log", message: "Got it: bench, then a run.",
+    exercises: [
+      { name: "Bench Press", cardio: false, equipment: "Barbell", sets: [{ reps: 8, weight: 185 }, { reps: 8, weight: 185 }, { reps: 8, weight: 185 }] },
+      { name: "run", cardio: true, distance: 2, distUnit: "mi", minutes: 18 },
+    ],
+  });
+  const { context, page, errors } = await open(browser, { reply });
+  await page.click('[data-tab="log"]'); await page.waitForTimeout(300);
+  await page.click("#log-pal"); await page.waitForTimeout(300);
+  await page.fill("#pal-input", "3x8 bench at 185, then a 2 mile run in 18 min");
+  await page.keyboard.press("Enter"); await page.waitForTimeout(800);
+  const card = flat(await page.innerText(".pal-extra"));
+  check("shows what it understood before anything changes", /Bench Press \(Barbell\) · 3×8 × 185/.test(card) || /Bench Press \(Barbell\) · 3×8/.test(card), card);
+  check("nothing in your log yet", mine(await state(page)).length === 1);
+  await shot(page, "pal-4-log");
+  await page.click("[data-pal-log]"); await page.waitForTimeout(500);
+  check("Put it in my log: the Log screen, filled in", await page.evaluate(() => document.getElementById("screen-log").classList.contains("active")) &&
+    (await page.locator("#exercise-blocks .exercise-block").count()) === 2);
+  check("the sets came through", (await page.locator("#exercise-blocks .set-v1").first().inputValue()) === "8" && (await page.locator("#exercise-blocks .set-v2").first().inputValue()) === "185");
+  check("not saved until you Finish", mine(await state(page)).length === 1);
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Workout pal: not switched on, the daily limit, and signed out", async ({ browser }) => {
+  let { context, page, errors } = await open(browser, { palOff: true });
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  await page.fill("#pal-input", "Plan my week"); await page.click("#pal-send"); await page.waitForTimeout(700);
+  check("before it's deployed: says so, nothing breaks", /isn't switched on yet/.test(await page.innerText(".pal-thread")) && errors.length === 0, errors.join(" || "));
+  await context.close();
+
+  ({ context, page, errors } = await open(browser, { reply: () => ({ status: 429, body: { error: "That's today's 25 asks. The pal is back tomorrow.", code: "limit" } }) }));
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  await page.fill("#pal-input", "hi"); await page.click("#pal-send"); await page.waitForTimeout(700);
+  check("over the daily limit: the server's words", /today's 25 asks/.test(await page.innerText(".pal-thread")));
+  await context.close();
+
+  ({ context, page, errors } = await open(browser, { signedIn: false }));
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  check("signed out: a sign-in card, no box", /Sign in to use it/.test(await page.innerText("#list-modal-body")) && (await page.locator("#pal-input").count()) === 0);
+  await page.click('[data-cal-day]:last-of-type').catch(() => {});
+  check("signed out: no planning offered", (await page.locator("#day-plan").count()) === 0);
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+for (const theme of ["light", "dark"]) test(`Equipment: name, load style, hide, delete (${theme})`, async ({ browser }) => {
+  const { context, page, errors } = await open(browser, { theme });
+  const T = theme + ": ";
+  await page.click("#open-settings"); await page.waitForTimeout(300);
+  await page.locator('[data-edit-equip="Dumbbell"]').click(); await page.waitForTimeout(300);
+  const body = flat(await page.innerText("#list-modal-body"));
+  check(T + "a built-in: fixed name, its load style picked (Per hand)", /Built in/.test(body) && (await page.locator('[data-load="perHand"].selected').count()) === 1 && (await page.locator("#equip-name").count()) === 0, body);
+  await shot(page, `equip-${theme}-1`);
+  await page.click('[data-load="total"]');
+  check(T + "picking one explains it", /whole weight/.test(await page.innerText("#load-help")));
+  await page.click("#equip-save"); await page.waitForTimeout(300);
+  check(T + "saved: Dumbbell now counts the number as the total", (await state(page)).settings.equipmentModes.Dumbbell === "total");
+  await page.locator('[data-edit-equip="Dumbbell"]').click(); await page.waitForTimeout(300);
+  await page.click("#equip-hide"); await page.waitForTimeout(300);
+  check(T + "hide a built-in", (await state(page)).settings.hiddenEquipment.includes("Dumbbell"));
+
+  // your own: add, use it, rename (the workout follows), delete
+  await page.fill("#set-equip", "ez bar"); await page.click("[data-add-equip]"); await page.waitForTimeout(200);
+  await page.click("#open-settings"); await page.waitForTimeout(200);
+  await page.click('[data-tab="log"]'); await page.waitForTimeout(300);
+  await page.click("#add-exercise-btn"); await page.waitForTimeout(300);
+  await page.fill("#exercise-search", "Back Squat"); await page.waitForTimeout(300);
+  await page.locator("#exercise-modal-list .picker-row:not(.is-create)").first().click(); await page.waitForTimeout(300);
+  await page.locator('#exercise-blocks [data-equip="0:Ez Bar"]').click(); await page.waitForTimeout(200);
+  await page.click("#open-settings"); await page.waitForTimeout(300);
+  await page.locator('[data-edit-equip="Ez Bar"]').click(); await page.waitForTimeout(300);
+  await page.fill("#equip-name", "EZ curl bar");
+  await page.click('[data-load="perSide"]');
+  await page.click("#equip-save"); await page.waitForTimeout(400);
+  let st = await state(page);
+  check(T + "rename: the list, its load style and the workout you're logging all follow",
+    st.settings.customEquipment.includes("EZ Curl Bar") && !st.settings.customEquipment.includes("Ez Bar") && st.settings.equipmentModes["EZ Curl Bar"] === "perSide" &&
+    await page.evaluate(() => JSON.parse(localStorage.getItem("gymsocial_draft_v1")).exercises[0].equipment === "EZ Curl Bar"), JSON.stringify(st.settings.customEquipment));
+  await page.locator('[data-edit-equip="EZ Curl Bar"]').click(); await page.waitForTimeout(300);
+  await page.click("#equip-delete"); await page.waitForTimeout(300);
+  await page.click("#confirm-yes"); await page.waitForTimeout(400);
+  st = await state(page);
+  check(T + "delete (after asking)", !st.settings.customEquipment.includes("EZ Curl Bar") && (await page.locator('[data-edit-equip="EZ Curl Bar"]').count()) === 0);
+  check(T + "no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});

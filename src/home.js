@@ -17,6 +17,10 @@ import {
 import { CROWN_SVG } from "./gyms.js";
 import { renderHomeLive } from "./live.js";
 import { draft, draftHasContent, resetDraft, saveDraft } from "./log.js";
+import { newPlan, openPlan, pendingPlanKeys, plansForKey, planSummary } from "./plans.js";
+import { openPal } from "./pal.js";
+
+var PLAN_AHEAD_MONTHS = 2;     // how far ahead the calendar goes: far enough to plan, no further
 
 /* ----------------------------- calendar ----------------------------- */
 
@@ -41,6 +45,9 @@ function renderCalendar(userId, isMe) {
       (byDay[k] = byDay[k] || []).push(wk);
     });
 
+  var planned = isMe ? pendingPlanKeys() : {};
+  var lastPlanDay = new Date(today.getFullYear(), today.getMonth() + PLAN_AHEAD_MONTHS + 1, 0);
+
   var firstWeekday = new Date(year, month, 1).getDay(); // Sunday-first
   var daysInMonth = new Date(year, month + 1, 0).getDate();
   var todayKey = localDayKey(today.toISOString());
@@ -57,10 +64,11 @@ function renderCalendar(userId, isMe) {
     var isFuture = new Date(year, month, day) > new Date(today.getFullYear(), today.getMonth(), today.getDate());
     var cls = ["cal-day"];
     if (dayWorkouts.length) cls.push("trained");
+    if (planned[key]) cls.push("is-planned");
     if (isToday) cls.push("today");
     if (key === (selectedDayKey || todayKey)) cls.push("selected");
-    // Any day up to today can be picked; the panel below shows it.
-    var tappable = isMe && !isFuture;
+    // Any day up to today can be picked, and days ahead too, to plan them.
+    var tappable = isMe && (!isFuture || new Date(year, month, day) <= lastPlanDay);
     if (tappable) cls.push("tappable");
 
     var tag = tappable ? "button" : "div";
@@ -69,7 +77,9 @@ function renderCalendar(userId, isMe) {
       : "";
     html += "<" + tag + ' class="' + cls.join(" ") + '"' +
       (tappable ? ' data-cal-day="' + key + '"' : "") +
-      (title ? ' title="' + title + '"' : "") + ">" +
+      (title ? ' title="' + title + '"' : "") +
+      (planned[key] ? ' aria-label="' + day + ', workout planned"' : "") + ">" +
+        (planned[key] ? '<span class="cal-plan" aria-hidden="true"></span>' : '') +
         '<span>' + day + '</span>' +
         (dayWorkouts.length
           ? '<span class="cal-marks' + (dayWorkouts.length > 1 ? " is-multi" : "") + '">' +
@@ -84,12 +94,12 @@ function renderCalendar(userId, isMe) {
   document.getElementById("cal-grid").innerHTML = html;
 
   document.getElementById("cal-hint").textContent = isMe
-    ? "Tap a day to see who trained."
+    ? "Tap a day to see who trained, or a day ahead to plan it."
     : "";
 
-  // Don't browse past the current month -- there's nothing to see there.
+  // Ahead: only as far as you can plan.
   document.getElementById("cal-next").disabled =
-    year === today.getFullYear() && month === today.getMonth();
+    (year - today.getFullYear()) * 12 + (month - today.getMonth()) >= (isMe ? PLAN_AHEAD_MONTHS : 0);
 
   document.querySelectorAll("[data-cal-day]").forEach(function (cell) {
     cell.addEventListener("click", function () {
@@ -238,11 +248,33 @@ export function renderHomeDay() {
     return '<div class="home-day-card">' + row(user, who, wk) + below + '</div>';
   };
 
+  // ---- planned for this day: tap to see it, Start it, change it ----
+  var dayPlans = plansForKey(key);
+  var planRows = dayPlans.map(function (p) {
+    return '<button class="home-day-row is-plan" data-day-plan="' + esc(p.id) + '">' +
+      '<span class="home-plan-ring">' + (p.doneId ? "&#10003;" : p.source === "ai" ? "&#10022;" : "") + '</span>' +
+      '<span class="person-body">' +
+        '<span class="person-name">' + (p.doneId ? "Done" : "Planned") + ' <span class="home-day-title">' + esc(p.title || "Workout") + '</span></span>' +
+        '<span class="person-sub">' + esc(planSummary(p)) + '</span>' +
+      '</span><span class="chevron">&rsaquo;</span></button>';
+  }).join("");
+  var startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+  var canPlan = d >= startOfToday && !signedOut();
+  var planIt = canPlan
+    ? '<div class="home-plan-actions">' +
+        '<button class="btn btn-ghost" id="day-plan">+ Plan a workout</button>' +
+        '<button class="btn btn-ghost" id="day-pal"><span class="pal-spark">&#10022;</span> Plan with your pal</button>' +
+      '</div>'
+    : '';
+
   var html = '<div class="home-day-head"><span class="home-day-name">' + esc(dayName) + '</span>' +
     (friends.length
       ? '<span class="home-day-count">' + count + ' of ' + friends.length +
           (friends.length === 1 ? ' friend' : ' friends') + ' trained</span>'
       : '') + '</div>';
+
+  html += planRows;
+  if (isFuture) html += planIt;
 
   html += mine.length
     ? mine.map(function (wk) { return card(state.me, "You", wk); }).join("")
@@ -268,8 +300,19 @@ export function renderHomeDay() {
       (isFuture ? "Nothing logged yet." : "Nobody you follow logged " + (isToday ? "yet today." : "this day.")) + '</div>';
   }
 
+  if (!isFuture) html += planIt;
+
   el.innerHTML = html;
   wireReactions(el, function () { renderHomeDay(); renderFriends(); });
+  el.querySelectorAll("[data-day-plan]").forEach(function (b) {
+    b.addEventListener("click", function () { openPlan(b.getAttribute("data-day-plan")); });
+  });
+  var planBtn = el.querySelector("#day-plan");
+  if (planBtn) planBtn.addEventListener("click", function () { newPlan(dateInputValue(iso)); });
+  var palBtn = el.querySelector("#day-pal");
+  if (palBtn) palBtn.addEventListener("click", function () {
+    openPal({ prompt: "Plan a workout for " + (isToday ? "today" : calendarDate(iso)) + " " });
+  });
 
   el.querySelectorAll("[data-day-workout]").forEach(function (b) {
     b.addEventListener("click", function () { openWorkoutDetail(b.getAttribute("data-day-workout")); });

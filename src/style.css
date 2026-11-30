@@ -2393,3 +2393,87 @@
 .skel-face { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .skel-bar { height: 46px; border-radius: var(--radius-md); margin-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) { .skel::after { animation: none; } }
+
+/* ---------- equipment: edit one ---------- */
+.equip-btn .equip-edit { display: inline-flex; margin-left: 6px; opacity: .55; }
+.equip-btn .equip-edit svg { width: 12px; height: 12px; }
+.equip-editor { display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; }
+.equip-editor input[type="text"] { font-size: 16px; }
+.equip-fixed { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-2); }
+.equip-fixed span { font-size: 12.5px; color: var(--text-muted); }
+.load-styles { flex-wrap: wrap; }
+.load-styles .seg-btn { flex: 1 1 30%; min-width: 0; }
+.equip-editor .btn-primary { margin-top: 6px; }
+.equip-delete { display: block; margin: 10px auto 0; font-size: 14px; }
+
+/* ---------- planned workouts ---------- */
+#edit-modal-overlay.is-plan [data-not-plan] { display: none; }
+.plan-view { display: flex; flex-direction: column; gap: 10px; padding-bottom: 6px; }
+.plan-when { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--text-muted); }
+.plan-tag { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; color: var(--accent-strong); background: var(--accent-bg); }
+.plan-tag.is-done { color: var(--live); background: color-mix(in srgb, var(--live) 14%, transparent); }
+.plan-tag.is-missed { color: var(--text-muted); background: var(--surface-2); }
+.plan-tag.is-ai { text-transform: none; letter-spacing: 0; font-weight: 700; }
+.plan-title { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; color: var(--text); }
+.plan-note { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--text-muted); }
+.plan-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.plan-ex { padding: 11px 12px; border-radius: var(--radius-md); background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--border)); font-size: 14.5px; color: var(--text); }
+.plan-start-help { margin: -4px 0 4px; text-align: center; }
+.plan-actions { display: flex; gap: 8px; }
+.plan-actions .btn { flex: 1; }
+.plan-move { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.plan-move input { position: absolute; inset: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.plan-delete { display: block; margin: 8px auto 0; font-size: 13.5px; }
+.pal-spark { color: var(--accent); }
+/* the calendar: a dashed ring on a day with a plan */
+.cal-plan { position: absolute; inset: 2px; border-radius: 8px; border: 2px dashed color-mix(in srgb, var(--accent) 70%, transparent); pointer-events: none; }
+.cal-day.trained .cal-plan { inset: 1px; }
+.cal-day.is-planned { color: var(--accent-strong); font-weight: 700; }
+.home-day-row.is-plan { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.home-plan-ring { width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; border: 2px dashed var(--accent); display: flex; align-items: center; justify-content: center; color: var(--accent-strong); font-size: 14px; font-weight: 800; }
+.home-plan-actions { display: flex; gap: 8px; margin: 8px 0 10px; }
+.home-plan-actions .btn { flex: 1; font-size: 14px; padding-left: 6px; padding-right: 6px; }
+
+/* ---------- the workout pal ---------- */
+.home-head { align-items: center; }
+.log-head-actions { display: flex; align-items: center; gap: 10px; }
+.pal-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; flex-shrink: 0;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: var(--accent-bg); color: var(--accent-strong); font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+#log-pal { width: 36px; padding: 0; justify-content: center; }
+.pal-btn .pal-spark { font-size: 15px; }
+.pal { display: flex; flex-direction: column; gap: 10px; }
+.pal-thread { display: flex; flex-direction: column; gap: 8px; min-height: 60px; }
+.pal-hello { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: var(--radius-md); background: var(--accent-bg); font-size: 14.5px; line-height: 1.45; color: var(--text); }
+.pal-hello span { color: var(--text-muted); font-size: 13.5px; }
+.pal-msg { max-width: 86%; padding: 10px 13px; border-radius: 16px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; word-wrap: break-word; }
+.pal-msg.is-me { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 5px; }
+.pal-msg.is-pal { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 5px; }
+.pal-msg.is-error { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); color: var(--danger); }
+.pal-msg.is-typing { width: 60%; padding: 6px; }
+.pal-msg.is-typing .skel-row { margin: 0; border: 0; padding: 6px; }
+.pal-extra { display: flex; flex-direction: column; gap: 8px; }
+.pal-plans { display: flex; flex-direction: column; gap: 8px; }
+.pal-plan { padding: 11px 12px; border-radius: var(--radius-md); background: var(--surface); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border)); display: flex; flex-direction: column; gap: 4px; }
+.pal-plan-head { display: flex; align-items: center; justify-content: space-between; }
+.pal-plan-day { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--accent-strong); }
+.pal-plan-x { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--text-muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.pal-plan-title { font-size: 16px; font-weight: 800; color: var(--text); }
+.pal-plan-note { font-size: 13px; color: var(--text-muted); }
+.pal-plan-ex { font-size: 14px; color: var(--text); }
+.pal-sub { margin: 0; font-size: 12.5px; color: var(--text-muted); text-align: center; }
+.pal-done { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--live) 12%, var(--surface)); font-size: 14px; color: var(--text); }
+.pal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pal-chips[hidden] { display: none; }
+.pal-chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+.pal-box { display: flex; align-items: flex-end; gap: 8px; }
+.pal-box textarea {
+  flex: 1; min-width: 0; resize: none; font-family: inherit; font-size: 16px; line-height: 1.35;
+  padding: 11px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.pal-send { width: 46px; height: 46px; flex-shrink: 0; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.pal-send svg { width: 20px; height: 20px; }
+.pal-fine { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--text-faint); }
+.pal-big { font-size: 30px; color: var(--accent); }

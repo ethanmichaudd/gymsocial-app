@@ -7,9 +7,9 @@ import {
   signIn, signOut, signUp, syncNow, syncStatus, USERNAME_RULE
 } from "./store.js";
 import {
-  activateTab, applyTheme, closeListSheet, currentTab, equipmentList, esc, findUser,
+  activateTab, applyTheme, closeListSheet, currentTab, defaultWeightMode, equipmentList, esc, findUser,
   isCustomEquipment, migrate, openConfirm, openListSheet, persist, seedState, setState,
-  showToast, state, STORAGE_KEY, titleCase
+  showToast, state, STORAGE_KEY, titleCase, weightModeOf
 } from "./core.js";
 import { renderHome, setCalendarMonth } from "./home.js";
 import { openTour } from "./tour.js";
@@ -42,6 +42,140 @@ function refreshEquipmentRails(removed) {
   });
   renderLog();
   if (document.getElementById("edit-modal-overlay").classList.contains("open")) renderEditModal();
+}
+
+/* ---- one piece of equipment: its name, how its weight counts, hide or delete ----
+   "Load style" is how a number in the weight box becomes the weight lifted:
+   2 dumbbells of 50 lb are 100 lb; a 45 lb plate on each side is 90 lb. */
+var PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+  'stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>';
+var LOAD_STYLES = [
+  { id: "total",   label: "Total",          help: "The number is the whole weight: 135 is 135 lb." },
+  { id: "perSide", label: "Per side",       help: "Plates on each side: 45 a side counts as 90 lb." },
+  { id: "perHand", label: "Per hand",       help: "One in each hand: two 50s count as 100 lb." },
+  { id: "added",   label: "Added",          help: "Weight added to your body, like a dip belt. Blank is bodyweight only." },
+  { id: "none",    label: "No weight",      help: "No weight box at all, just reps or time." }
+];
+
+/* Renames reach everything that names it: past sessions, the workout you're
+   logging, the one you're editing, and any planned workout. */
+function renameEquipment(from, to) {
+  var st = state.settings;
+  st.customEquipment = st.customEquipment.map(function (x) { return x === from ? to : x; });
+  st.hiddenEquipment = (st.hiddenEquipment || []).map(function (x) { return x === from ? to : x; });
+  if (st.equipmentModes && st.equipmentModes[from]) {
+    st.equipmentModes[to] = st.equipmentModes[from];
+    delete st.equipmentModes[from];
+  }
+  var fix = function (blocks) {
+    (blocks || []).forEach(function (blk) { if (blk.equipment === from) blk.equipment = to; });
+  };
+  state.workouts.forEach(function (w) { if (w.userId === state.me.id) fix(w.exercises); });
+  fix(draft && draft.exercises);
+  fix(editDraft && editDraft.exercises);
+  (st.plans || []).forEach(function (p) { fix(p.exercises); });
+}
+
+function openEquipmentEditor(name) {
+  var custom = isCustomEquipment(name);
+  var hidden = (state.settings.hiddenEquipment || []).indexOf(name) !== -1;
+  var mode = weightModeOf(name);
+  var used = state.workouts.filter(function (w) {
+    return w.userId === state.me.id && w.exercises.some(function (b) { return b.equipment === name; });
+  }).length;
+  var styleHelp = function (id) { return LOAD_STYLES.filter(function (s) { return s.id === id; })[0].help; };
+
+  var el = openListSheet("Equipment", '<div class="equip-editor">' +
+    (custom
+      ? '<label class="field-label" for="equip-name">Name</label>' +
+        '<input type="text" id="equip-name" value="' + esc(name) + '" autocomplete="off" maxlength="30">'
+      : '<div class="equip-fixed"><strong>' + esc(name) + '</strong><span>Built in: its name can&rsquo;t change</span></div>') +
+    '<label class="field-label">How the weight counts</label>' +
+    '<div class="segmented load-styles" role="radiogroup" aria-label="How the weight counts">' +
+      LOAD_STYLES.map(function (s) {
+        return '<button type="button" class="seg-btn' + (s.id === mode ? " selected" : "") + '" role="radio" aria-checked="' +
+          (s.id === mode) + '" data-load="' + s.id + '">' + s.label + '</button>';
+      }).join("") +
+    '</div>' +
+    '<p class="setting-help" id="load-help">' + esc(styleHelp(mode)) + '</p>' +
+    (used ? '<p class="setting-help">Used in ' + used + (used === 1 ? " session" : " sessions") +
+      '. A new name or load style applies to those too.</p>' : '') +
+    '<button class="btn btn-primary btn-block" id="equip-save">Save</button>' +
+    (custom
+      ? '<button class="btn-danger-text equip-delete" id="equip-delete">Delete ' + esc(name) + '</button>'
+      : '<button class="btn btn-ghost btn-block equip-hide" id="equip-hide">' +
+          (hidden ? "Show it on the rail again" : "Hide it from the rail") + '</button>') +
+  '</div>');
+
+  var chosen = mode;
+  el.querySelectorAll("[data-load]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      chosen = b.getAttribute("data-load");
+      el.querySelectorAll("[data-load]").forEach(function (x) {
+        x.classList.toggle("selected", x === b);
+        x.setAttribute("aria-checked", x === b ? "true" : "false");
+      });
+      el.querySelector("#load-help").textContent = styleHelp(chosen);
+    });
+  });
+
+  el.querySelector("#equip-save").addEventListener("click", function () {
+    var st = state.settings;
+    var finalName = name;
+    if (custom) {
+      var typed = titleCase(el.querySelector("#equip-name").value);
+      if (!typed) { showToast("Give it a name."); return; }
+      if (typed !== name) {
+        var taken = equipmentList(true).filter(function (x) {
+          return x !== name && x.toLowerCase() === typed.toLowerCase();
+        })[0];
+        if (taken) { showToast("\"" + taken + "\" is already on the list."); return; }
+        renameEquipment(name, typed);
+        finalName = typed;
+      }
+    }
+    st.equipmentModes = st.equipmentModes || {};
+    if (chosen === defaultWeightMode(finalName)) delete st.equipmentModes[finalName];
+    else st.equipmentModes[finalName] = chosen;
+    persist();
+    closeListSheet();
+    renderSettings();
+    refreshEquipmentRails(null);
+    renderHome();
+    showToast(finalName !== name ? "Renamed to " + finalName + "." : "Saved " + finalName + ".");
+  });
+
+  var del = el.querySelector("#equip-delete");
+  if (del) del.addEventListener("click", function () {
+    openConfirm({
+      title: "Delete " + name + "?",
+      body: used
+        ? "It comes off the rail. The " + used + (used === 1 ? " session" : " sessions") + " already logged with it keep the name."
+        : "It comes off the rail.",
+      confirmLabel: "Delete",
+      onConfirm: function () {
+        var st = state.settings;
+        st.customEquipment = st.customEquipment.filter(function (x) { return x !== name; });
+        st.hiddenEquipment = (st.hiddenEquipment || []).filter(function (x) { return x !== name; });
+        persist();
+        closeListSheet();
+        renderSettings();
+        refreshEquipmentRails(name);
+        showToast("Deleted " + name + ".");
+      }
+    });
+  });
+  var hide = el.querySelector("#equip-hide");
+  if (hide) hide.addEventListener("click", function () {
+    var off = state.settings.hiddenEquipment = state.settings.hiddenEquipment || [];
+    var at = off.indexOf(name);
+    if (at === -1) off.push(name); else off.splice(at, 1);
+    persist();
+    closeListSheet();
+    renderSettings();
+    refreshEquipmentRails(at === -1 ? name : null);
+    showToast(at === -1 ? name + " is hidden from the rail." : name + " is back on the rail.");
+  });
 }
 
 /* Your identity lives in two places once state has been through storage. */
@@ -115,19 +249,17 @@ export function renderSettings() {
         '<label class="field-label">Equipment</label>' +
         '<div class="equip-wrap">' +
           equipmentList(true).map(function (eq) {
-            return isCustomEquipment(eq)
-              ? '<button class="equip-btn" data-del-equip="' + esc(eq) + '">' + esc(eq) +
-                  '<span class="x">&times;</span></button>'
-              : '<button class="equip-btn is-builtin' + (hidden.indexOf(eq) !== -1 ? " is-off" : "") +
-                  '" data-hide-equip="' + esc(eq) + '">' + esc(eq) + '</button>';
+            return '<button class="equip-btn' + (isCustomEquipment(eq) ? "" : " is-builtin") +
+                (hidden.indexOf(eq) !== -1 ? " is-off" : "") + '" data-edit-equip="' + esc(eq) + '">' +
+              esc(eq) + '<span class="equip-edit" aria-hidden="true">' + PENCIL_SVG + '</span></button>';
           }).join("") +
         '</div>' +
         '<div class="equip-add">' +
           '<input type="text" id="set-equip" placeholder="Add your own">' +
           '<button class="btn btn-ghost" data-add-equip="1">Add</button>' +
         '</div>' +
-        '<p class="setting-help">Tap a built-in to hide it from the rail; tap one of yours to delete it. ' +
-          'Past sessions keep whatever they were logged with. The rail only shows on Reps.</p>' +
+        '<p class="setting-help">Tap one to rename it, change how its weight counts, hide it or delete it. ' +
+          'The rail only shows on Reps.</p>' +
       '</div>' +
 
       '<div class="setting-block">' +
@@ -200,16 +332,8 @@ export function renderSettings() {
     renderSettings();
     refreshEquipmentRails(null);
   });
-  el.querySelectorAll("[data-hide-equip]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var name = btn.getAttribute("data-hide-equip");
-      var off = state.settings.hiddenEquipment;
-      var at = off.indexOf(name);
-      if (at === -1) off.push(name); else off.splice(at, 1);
-      persist();
-      renderSettings();
-      refreshEquipmentRails(at === -1 ? name : null);
-    });
+  el.querySelectorAll("[data-edit-equip]").forEach(function (btn) {
+    btn.addEventListener("click", function () { openEquipmentEditor(btn.getAttribute("data-edit-equip")); });
   });
   el.querySelectorAll("[data-unit-set]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -224,17 +348,6 @@ export function renderSettings() {
       persist();
       applyTheme();
       renderSettings();
-    });
-  });
-  el.querySelectorAll("[data-del-equip]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var name = btn.getAttribute("data-del-equip");
-      state.settings.customEquipment = state.settings.customEquipment.filter(function (x) {
-        return x !== name;
-      });
-      persist();
-      renderSettings();
-      refreshEquipmentRails(name);
     });
   });
 

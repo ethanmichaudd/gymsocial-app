@@ -26,6 +26,7 @@ import { openDraftChoice, renderHome } from "./home.js";
 import { renderLogLive, startLive, stopLive, todayInput } from "./live.js";
 import { setSelectedExerciseId } from "./progress.js";
 import { maybeAskNotifications, openSettings } from "./settings.js";
+import { addPlans, deletePlan, markPlanDone, openPlan, planById } from "./plans.js";
 
 /* ----------------------------- workout photo ----------------------------- */
 
@@ -392,8 +393,86 @@ export function openEditWorkout(workoutId, focusIndex) {
 }
 
 function closeEditWorkout() {
-  document.getElementById("edit-modal-overlay").classList.remove("open");
+  var overlay = document.getElementById("edit-modal-overlay");
+  overlay.classList.remove("open");
   editingId = null;
+  if (editingPlan) {
+    editingPlan = null;
+    setTimeout(function () { setEditSheetMode(false); }, 300);   // after it has slid away
+  }
+}
+
+/* ---- editing a planned workout ----
+   The same sheet as editing a workout, without the parts a plan doesn't
+   have yet (gym, times, calories, photo). Nothing is saved until Save. */
+var editingPlan = null;
+
+function setEditSheetMode(plan, isNew) {
+  var overlay = document.getElementById("edit-modal-overlay");
+  overlay.classList.toggle("is-plan", !!plan);
+  document.getElementById("edit-modal-title").textContent = plan ? (isNew ? "Plan a workout" : "Edit plan") : "Edit Workout";
+  document.getElementById("edit-save-btn").textContent = plan ? "Save plan" : "Save Changes";
+  var del = document.getElementById("edit-delete-btn");
+  del.textContent = plan ? "Delete this plan" : "Delete this workout";
+  del.hidden = !!(plan && isNew);
+}
+
+export function openEditPlan(plan) {
+  editingId = null;
+  editingPlan = plan;
+  editDraft = {
+    gymId: "", date: plan.date, startTime: "", endTime: "",
+    exercises: (plan.exercises || []).map(function (blk) {
+      var o = { exerciseId: blk.exerciseId, metric: metricOf(blk), equipment: blk.equipment || null,
+        note: blk.note || "", superset: blk.superset || null };
+      o.sets = (blk.sets || []).map(function (s) {
+        var c = {};
+        for (var k in s) if (k !== "prefill") c[k] = s[k];
+        return c;
+      });
+      return o;
+    })
+  };
+  document.getElementById("edit-title").value = plan.title || "";
+  setEditSheetMode(true, !plan.id);
+  renderEditModal();
+  document.getElementById("edit-modal-overlay").classList.add("open");
+}
+
+function savePlanFromSheet() {
+  var p = editingPlan;
+  var clean = cleanDraftExercises(editDraft);
+  if (!clean.length) { showToast("Add at least one exercise with a target."); return; }
+  var fresh = !p.id;
+  if (fresh) p.id = uid("plan");
+  p.title = document.getElementById("edit-title").value.trim() || null;
+  p.date = editDraft.date || p.date;
+  p.exercises = clean;
+  p.kind = clean.length === 1 && clean[0].metric === "cardio" ? "cardio" : "lift";
+  if (fresh) addPlans([p]); else { persist(); renderHome(); }
+  closeEditWorkout();
+  showToast(fresh ? "Planned for " + calendarDate(new Date(p.date + "T12:00:00").toISOString()) + "." : "Plan saved.");
+}
+
+/* Start: the plan fills the log, the way reusing a workout does. Logging
+   something else instead is always fine; only a started plan is marked done. */
+export function startPlan(plan) {
+  var go = function () {
+    resetDraft();
+    draft.kind = plan.kind === "cardio" ? "cardio" : "lift";
+    draft.title = plan.title || "";
+    document.getElementById("log-title").value = draft.title;
+    draft.exercises = (plan.exercises || []).map(function (blk) { return copyBlock(blk, true); }).filter(Boolean);
+    draft.planId = plan.id;
+    persist();
+    saveDraft();
+    activateTab("log");
+    renderLog();
+    showToast("Started “" + (plan.title || "your plan") + "”. Type over anything that's different.");
+  };
+  saveDraft();
+  if (draftHasContent(draft)) { openDraftChoice("today", go); return; }
+  go();
 }
 
 export function renderEditModal() {
@@ -1277,6 +1356,7 @@ function wireLogEvents() {
     if (prs.length) workout.prs = prs.map(function (p) { return { name: p.name, display: p.display, delta: p.delta || "" }; });
     if (featureOn("tags") && draft.withIds && draft.withIds.length) workout.withIds = draft.withIds.slice();
     state.workouts.push(workout);
+    if (draft.planId && planById(draft.planId)) markPlanDone(draft.planId, workout.id);
     persist();
     titleInput.value = "";
     calInput.value = "";
@@ -1465,6 +1545,44 @@ function findOrCreateExercise(name) {
   };
   state.exercises.push(exObj);
   return exObj;
+}
+
+/* A name in words (from the workout pal) -> one of your exercises, made if
+   it's new, plus the equipment it names. "dumbbell curls" is Bicep Curl on
+   Dumbbell, like typing it in the picker. Equipment the pal suggests is only
+   used when it's on your list: the pal never adds equipment. */
+export function exerciseFromWords(name, equipment) {
+  var raw = titleCase(String(name || "").trim());
+  if (!raw) return null;
+  var known = exerciseByKey(raw);
+  var equip = equipment && equipmentList(true).indexOf(equipment) !== -1 ? equipment : null;
+  if (known) return { exObj: known, equipment: equip };
+  var parsed = parseExerciseName(raw);
+  if (parsed) {
+    ensureEquipment(parsed.equipment);
+    return { exObj: findOrCreateExercise(parsed.base), equipment: parsed.equipment };
+  }
+  return { exObj: findOrCreateExercise(raw), equipment: equip };
+}
+
+/* The pal's "log this": into the workout you're logging (or a new one). */
+export function fillDraftWith(blocks, title) {
+  if (!blocks.length) return;
+  var allCardio = blocks.every(function (b) { return b.metric === "cardio"; });
+  if (!draftHasContent(draft)) {
+    resetDraft();
+    draft.kind = allCardio && blocks.length === 1 ? "cardio" : "lift";
+    draft.exercises = blocks;
+    if (title) { draft.title = title; document.getElementById("log-title").value = title; }
+  } else {
+    // a run you'd started stays, as a finisher inside the lift
+    if (draft.kind === "cardio") { draft.kind = "lift"; draft.stash = null; }
+    draft.exercises = draft.exercises.concat(blocks);
+  }
+  persist();
+  saveDraft();
+  activateTab("log");
+  renderLog();
 }
 
 /* The same clean-up for what was already logged: "Dumbbell Bicep Curls"
@@ -1719,6 +1837,7 @@ export function startLog2() {
     });
   });
   document.getElementById("edit-save-btn").addEventListener("click", function () {
+    if (editingPlan) { savePlanFromSheet(); return; }
     var wk = state.workouts.filter(function (w) { return w.id === editingId; })[0];
     if (!wk) return;
     var cleanExercises = cleanDraftExercises(editDraft);
@@ -1744,6 +1863,12 @@ export function startLog2() {
     showToast("Workout updated.");
   });
   document.getElementById("edit-delete-btn").addEventListener("click", function () {
+    if (editingPlan) {
+      var pid = editingPlan.id;
+      closeEditWorkout();
+      if (pid) setTimeout(function () { openPlan(pid); }, 320);   // the plan sheet has Delete, with its question
+      return;
+    }
     var wk = state.workouts.filter(function (w) { return w.id === editingId; })[0];
     var id = editingId;
     openConfirm({

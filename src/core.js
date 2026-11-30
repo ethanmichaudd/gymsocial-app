@@ -106,6 +106,11 @@ function weightMode(equipment) {
     : (DEFAULT_WEIGHT_MODE[equipment] || "total");
 }
 
+/* How a piece of equipment's weight is counted (its "load style"), and what
+   it would be with nothing chosen. Settings -> Equipment changes it. */
+export function weightModeOf(equipment) { return weightMode(equipment); }
+export function defaultWeightMode(equipment) { return DEFAULT_WEIGHT_MODE[equipment] || "total"; }
+
 export function weightLabel(blk) {
   return WEIGHT_MODES[weightMode(blk && blk.equipment)].label;
 }

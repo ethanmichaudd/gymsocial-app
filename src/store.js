@@ -1561,3 +1561,34 @@ async function refreshPushSubscription() {
     if (sub) await saveSubscription(sub);
   } catch (e) { console.warn("Push subscription:", e); }
 }
+
+/* =========================================================================
+   The workout pal (supabase/functions/pal). The AI key lives in that
+   function, never here; this sends what you typed and a short summary of
+   your training, and hands back the pal's answer, already JSON.
+   Resolves to { kind, message, plans?, exercises? }, or rejects with an
+   Error whose .code is "signin", "off", "limit", "busy" or "net".
+   ========================================================================= */
+export async function askPal(message, context) {
+  const fail = (msg, code) => { const e = new Error(msg); e.code = code; return e; };
+  if (!supabase || !sync.user) throw fail("Sign in to use the workout pal.", "signin");
+  const { data } = await supabase.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  if (!token) throw fail("Sign in to use the workout pal.", "signin");
+  let res;
+  try {
+    res = await fetch(SUPABASE_URL + "/functions/v1/pal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, apikey: SUPABASE_ANON_KEY },
+      body: JSON.stringify({ message, context }),
+    });
+  } catch (e) {
+    throw fail("Couldn't reach the pal. Check your connection.", "net");
+  }
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* not JSON: handled below */ }
+  // not deployed yet: Supabase answers 404 for a function that doesn't exist
+  if (res.status === 404) throw fail("The workout pal isn't switched on yet.", "off");
+  if (!res.ok) throw fail((body && body.error) || "The pal couldn't answer. Try again.", (body && body.code) || "net");
+  return body;
+}

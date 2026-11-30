@@ -19,6 +19,8 @@ import { migrateCardio, startCardio } from "./cardio.js";
 import { openWorkoutDetail, processPendingAdd, renderFriends, setAuthResolved, startFeed } from "./feed.js";
 import { startGestures } from "./gestures.js";
 import { startTour } from "./tour.js";
+import { startPlans } from "./plans.js";
+import { startPal } from "./pal.js";
 import { startGyms } from "./gyms.js";
 import { renderHome, startHome } from "./home.js";
 import { openInbox, renderBell, startInbox } from "./inbox.js";
@@ -51,6 +53,8 @@ startProgress();
 startLog4();
 startCore4();
 startGestures();
+startPlans();
+startPal();
 
 /* ----------------------------- boot ----------------------------- */
 

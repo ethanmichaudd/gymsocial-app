@@ -102,6 +102,17 @@ export async function install(context, db) {
     try { body = req.postDataJSON(); } catch (e) {}
     if (method !== "GET") db.log.push({ method, path, query: url.search, body });
 
+    // the workout pal (supabase/functions/pal): db.palReply is what it answers,
+    // a function of what was sent, or { status, body } for an error
+    if (path === "/functions/v1/pal") {
+      db.pal = db.pal || [];
+      db.pal.push({ body, auth: req.headers()["authorization"] || "" });
+      if (db.palOff) return json(route, { message: "Function not found" }, 404);
+      const r = typeof db.palReply === "function" ? db.palReply(body) : (db.palReply || { kind: "answer", message: "Hi! Ask me anything." });
+      if (r && r.status) return json(route, r.body, r.status);
+      return json(route, r);
+    }
+
     if (path.startsWith("/auth/v1/")) {
       if (path.endsWith("/user")) return json(route, { id: ME, email: "ethan@users.gymsocial.app" });
       // the sign-in forms, when a test asks for them (db.logins = { username: password })

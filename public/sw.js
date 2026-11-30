@@ -1,5 +1,5 @@
 /* Cache the app shell so it opens with no connection. Bump CACHE on release. */
-const CACHE = "gymsocial-v78";
+const CACHE = "gymsocial-v79";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

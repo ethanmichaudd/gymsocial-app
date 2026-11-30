@@ -15,7 +15,10 @@ developer: explain choices in plain words and keep comments that way too.
 
 - `src/app.js` only starts things. Each screen is its own file: `core`, `log`,
   `cardio`, `feed`, `inbox`, `gyms`, `live`, `home`, `progress`, `goals`,
-  `profile`, `settings`, `news` (one-time messages). `store.js` is all storage and Supabase; `geo.js` is maps and
+  `profile`, `settings`, `news` (one-time messages), `tour` (first-run walkthrough),
+  `plans` (planned workouts on the calendar, kept in settings), `pal` (the AI workout
+  pal; it calls `supabase/functions/pal`, which holds the Gemini key; never put an AI
+  key in the app). `store.js` is all storage and Supabase; `geo.js` is maps and
   address lookup; `config.js` is which Supabase project.
 - `admin.html` + `src/admin.js` + `src/admin.css` are the developer page: a
   second, separate page with its own sign-in (kept in the tab only). It calls
