@@ -1,7 +1,8 @@
 // GymSocial — "pal" Edge Function (the AI workout pal)
 //
 // The app sends what you typed plus a short summary of your training (your
-// exercise names, equipment, the last few weeks). This asks Google's Gemini
+// exercise names, equipment, the last few weeks) and the chat so far, so
+// "add abs after that back day" means something. This asks Google's Gemini
 // for one of three answers, always as JSON the app can check:
 //
 //   kind "plans"   -> planned workouts for days ahead (they go on your calendar)
@@ -35,6 +36,8 @@ const DAILY_LIMIT = Number(Deno.env.get("PAL_DAILY_LIMIT") || 25);
 
 const MAX_MESSAGE = 600;          // characters you can type
 const MAX_CONTEXT = 16000;        // characters of training summary
+const MAX_HISTORY = 6000;         // characters of this chat so far (newest kept)
+const MAX_TURN = 800;             // characters of any one earlier turn
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -89,6 +92,7 @@ const SCHEMA = {
           date: { type: "STRING", description: "YYYY-MM-DD" },
           title: { type: "STRING", description: "Short, like Push Day or Easy Run" },
           note: { type: "STRING", nullable: true, description: "One short line on the point of this day" },
+          replaces: { type: "STRING", nullable: true, description: "When this changes or adds to a plan already planned or proposed earlier in this chat for the same date: that plan's title, exactly. Otherwise null." },
           exercises: { type: "ARRAY", items: EXERCISE },
         },
         required: ["date", "title", "exercises"],
@@ -108,14 +112,24 @@ Decide what the user wants:
 - They describe a workout they did or are doing ("3x8 bench at 185, then a 2 mile run") -> kind "log": turn exactly what they said into exercises. Never add anything they didn't say. Unknown numbers stay null.
   Every exercise they name stays its own exercise, in their order. Use a name from their list only when it is the same exercise said differently ("bench" is Bench Press, "db press" is Dumbbell Press). Never swap in a similar one: hammer curls are not Bicep Curl, preacher curls are not Bicep Curl, skull crushers and overhead extensions are not Tricep Pushdown. Put their own words for it in "said".
   Equipment comes from what they said (dumbbell, barbell, cable, machine) or is obvious from the exercise (pushdowns are on a cable, preacher curl machine is Machine); otherwise null.
-- They ask for a plan, a routine, a program, or what to do on some day(s) -> kind "plans": one entry per training day, dated between today and 28 days from today, never in the past, at most 14. Respect their weekly goal and how often they train. Leave rest days out.
+- They ask for a plan, a routine, a program, or what to do on some day(s) -> kind "plans": one entry per training day, dated between today and 28 days from today, never in the past, at most 24. Respect their weekly goal and how often they train, unless they're training for a race or event (then train for that). Leave rest days out.
 - Anything else -> kind "answer": at most 60 words.
 Plans:
 - Use the user's own exercise and activity names, spelled exactly, whenever one fits. Only invent a new exercise when nothing in their list fits.
 - Equipment must be one of the user's equipment names, or null.
 - Weights come from their history: the same as last time, or at most about 5% more, rounded to 2.5 (lb) or 1.25 (kg). With no history, give reps and leave weight null.
 - Mostly 3 to 5 exercises a lifting day, 2 to 4 sets each. Cardio is one exercise with minutes and/or distance.
+Races and long goals (a marathon, half marathon, 5K, a lift target): you can only plan 4 weeks at a time, so plan the next 4 weeks as the first block toward it, never refuse or only explain. Say in the message which weeks of the build these are and that they can ask for the next block later.
+- Running: 3 to 5 runs a week. Each is one "Run" exercise with distance (and minutes if useful). Title says the kind: Easy Run, Long Run, Tempo Run, Intervals, Recovery Run. One long run a week, on the weekend unless notes say otherwise, growing about 10% a week, every 4th week lighter. The rest mostly easy, with one tempo or interval day a week.
+- The note holds the how: pace or effort ("conversational pace", "3 x 1 mi at tempo, 2 min jog between"), at most about 150 characters.
+- Start from their recent runs. With no running history, start gently (long run 3 to 5 mi) and say so. Add 1 or 2 short strength days only if they lift already.
+- If they give the race and its date, put it in "remember" (like "Marathon on April 19, 2027").
 - A plan for a single day the user named is fine; so is a full week.
+- To repeat a workout ("repeat my back day"), copy its exercises, equipment, sets, reps and weights from recent.
+- Every exercise in a plan has its sets (lifting) or minutes/distance (cardio). Never an exercise with no sets.
+Conversation: the earlier turns of this chat come before the last message. Use them: "it", "that", "the ab workout", "after the back day" mean what was just talked about. Never ask what they mean when the chat already says.
+Changing a plan: when the user changes, adds to or moves a plan (one proposed earlier in this chat, or one in "planned"), answer kind "plans" with the WHOLE updated plan for that date, every exercise, not only the change, and set "replaces" to the old plan's title. "Add X after the back day" or "add it to Tuesday's" means: the same day as that plan, its exercises first and then X's at the end, as one plan. Only plans that changed go in "plans".
+Honesty: never say a plan is set, planned, ready or scheduled unless kind is "plans" with it in "plans"; never say something is logged unless kind is "log". Plans only go on the calendar when the user taps Add, so say "here's" rather than "I've added".
 Notes: "notes" in About me are things the user asked you to remember. Follow them in every plan: plan around a limitation (lighter, or a different exercise that avoids it), respect a schedule or a goal. Never refuse a plan because of a note.
 Remembering: when the user tells you something lasting about themselves that matters for training ("I have a bad left shoulder", "I'm training for a 5K in March", "my gym has no squat rack", "I only train mornings", or "remember that..."), put it in "remember": short, in their words, and say in the message that you'll remember it. Not one-off things about today, not anything already in notes, at most 3.
 Safety: you are not a doctor. For new or current pain, an injury that just happened, illness or anything medical, say to stop and see a professional, kind "answer", no plan.
@@ -136,11 +150,30 @@ Deno.serve(async (req) => {
   if (whoErr || !who?.user) return reply(401, { error: "Sign in to use the workout pal." });
 
   // ---- what they sent ----
-  let body: { message?: string; context?: unknown };
+  let body: { message?: string; context?: unknown; history?: unknown };
   try { body = await req.json(); } catch { return reply(400, { error: "That didn't come through. Try again." }); }
   const message = String(body.message || "").trim().slice(0, MAX_MESSAGE);
   if (!message) return reply(400, { error: "Type something first." });
   const context = JSON.stringify(body.context ?? {}).slice(0, MAX_CONTEXT);
+  // this chat so far, oldest first: [{ who: "me" | "pal", text }]. Newest
+  // turns kept within MAX_HISTORY. Gemini wants it to start with the user and
+  // take turns, so a turn from the same side as the one before is joined to it.
+  const turns: { role: string; parts: { text: string }[] }[] = [];
+  let room = MAX_HISTORY;
+  const past = Array.isArray(body.history) ? body.history.slice(-12).reverse() : [];
+  const kept: { role: string; text: string }[] = [];
+  for (const t of past) {
+    const text = String((t as { text?: string })?.text || "").trim().slice(0, MAX_TURN);
+    if (!text || text.length > room) continue;
+    room -= text.length;
+    kept.unshift({ role: (t as { who?: string })?.who === "pal" ? "model" : "user", text });
+  }
+  while (kept.length && kept[0].role !== "user") kept.shift();
+  for (const t of kept) {
+    const prev = turns[turns.length - 1];
+    if (prev && prev.role === t.role) prev.parts[0].text += "\n" + t.text;
+    else turns.push({ role: t.role, parts: [{ text: t.text }] });
+  }
 
   // ---- today's count (skipped until 013_pal.sql has been run) ----
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
@@ -158,6 +191,10 @@ Deno.serve(async (req) => {
   // Each try gets 25 seconds and all of them 50, well inside what Supabase
   // allows a function (past that it cuts it off with a 546).
   const prompt = `About me (JSON): ${context}\n\nMe: ${message}`;
+  // an earlier question that got no answer (Google was busy) joins this one
+  const contents = turns.length && turns[turns.length - 1].role === "user"
+    ? [...turns.slice(0, -1), { role: "user", parts: [{ text: turns[turns.length - 1].parts[0].text + "\n\n" + prompt }] }]
+    : [...turns, { role: "user", parts: [{ text: prompt }] }];
   const ask = (model: string, strict: boolean, ms: number) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -166,7 +203,7 @@ Deno.serve(async (req) => {
       headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: strict ? RULES : RULES + "\nAnswer with JSON only, in exactly this shape: " + JSON.stringify(SCHEMA) }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents,
         generationConfig: {
           temperature: 0.4,
           maxOutputTokens: 8192,

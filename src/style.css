@@ -2458,6 +2458,8 @@
 .pal-plan-ex { font-size: 14px; color: var(--text); }
 .pal-sub { margin: 0; font-size: 12.5px; color: var(--text-muted); text-align: center; }
 .pal-done { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--live) 12%, var(--surface)); font-size: 14px; color: var(--text); }
+.pal-done.is-old { background: var(--surface-2); color: var(--text-muted); font-size: 13px; padding: 10px 12px; }
+.pal-plan-upd { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px; letter-spacing: .04em; background: color-mix(in srgb, var(--accent-strong) 14%, transparent); }
 .pal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pal-chips[hidden] { display: none; }
 .pal-chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-family: inherit; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer; }

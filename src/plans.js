@@ -76,10 +76,26 @@ export function markPlanDone(planId, workoutId) {
   persist();
 }
 
-export function addPlans(list) {
-  list.forEach(function (p) { allPlans().push(p); });
+/* Adds plans. From Spark (update true), one that says it replaces a plan
+   ("replaces": the title of the plan it updates) takes that plan's place
+   when it's on the same day and not done yet; so does one with the same
+   title on that day. Returns how many it replaced. */
+export function addPlans(list, update) {
+  var replaced = 0;
+  list.forEach(function (p) {
+    var names = !update ? [] : [p.replaces, p.title].filter(Boolean).map(function (t) { return String(t).toLowerCase(); });
+    var before = allPlans().length;
+    state.settings.plans = allPlans().filter(function (old) {
+      return old.doneId || old.date !== p.date || names.indexOf(String(old.title || "").toLowerCase()) === -1;
+    });
+    replaced += before - allPlans().length;
+    var copy = {};
+    Object.keys(p).forEach(function (k) { if (k !== "replaces") copy[k] = p[k]; });
+    allPlans().push(copy);
+  });
   persist();
   renderHome();
+  return replaced;
 }
 
 export function deletePlan(id) {

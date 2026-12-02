@@ -1565,11 +1565,11 @@ async function refreshPushSubscription() {
 /* =========================================================================
    The workout pal (supabase/functions/pal). The AI key lives in that
    function, never here; this sends what you typed and a short summary of
-   your training, and hands back the pal's answer, already JSON.
+   your training and the chat so far, and hands back the pal's answer, already JSON.
    Resolves to { kind, message, plans?, exercises? }, or rejects with an
    Error whose .code is "signin", "off", "limit", "busy" or "net".
    ========================================================================= */
-export async function askPal(message, context) {
+export async function askPal(message, context, history) {
   const fail = (msg, code) => { const e = new Error(msg); e.code = code; return e; };
   if (!supabase || !sync.user) throw fail("Sign in to use the workout pal.", "signin");
   const { data } = await supabase.auth.getSession();
@@ -1580,7 +1580,7 @@ export async function askPal(message, context) {
     res = await fetch(SUPABASE_URL + "/functions/v1/pal", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, apikey: SUPABASE_ANON_KEY },
-      body: JSON.stringify({ message, context }),
+      body: JSON.stringify({ message, context, history: history || [] }),
     });
   } catch (e) {
     throw fail("Couldn't reach the pal. Check your connection.", "net");

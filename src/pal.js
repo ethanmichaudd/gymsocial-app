@@ -10,7 +10,7 @@
  *
  * Everything it sends back is checked here before it touches your data:
  * exercises are matched to your own list (dumbbell curls -> Bicep Curl),
- * dates must be within the next four weeks, and a planned weight is capped
+ * dates must be within the next four weeks (at most 24 days planned), and a planned weight is capped
  * at about 5% over what you last lifted.
  */
 import { askPal, currentUser } from "./store.js";
@@ -104,8 +104,9 @@ function aboutYou() {
       }).join("; ");
     }),
     notes: notes().map(function (n) { return n.text; }),
+    // what's already on the calendar, so "add abs to Tuesday's" can keep the rest
     planned: allPlans().filter(function (p) { return !p.doneId && planDate(p) >= new Date(new Date().setHours(0, 0, 0, 0)); })
-      .map(function (p) { return p.date + " " + (p.title || "Workout"); })
+      .map(function (p) { return p.date + " " + (p.title || "Workout") + ": " + (p.exercises || []).map(blockLine).join("; "); })
   };
 }
 
@@ -166,9 +167,22 @@ function toBlock(item, forPlan) {
     return { reps: num(s.reps, 1, 100), seconds: num(s.seconds, 1, 3600), weight: w, distance: null,
       unit: unit, distUnit: "mi", prefill: true };
   }).filter(function (s) { return s.reps != null || s.seconds != null || s.weight != null; });
+  // a planned exercise with no sets: what you did last time, or a plain 3 sets
+  if (!blk.sets.length && forPlan) blk.sets = setsFromHistory(blk);
   if (!blk.sets.length) return null;
   if (dropsWeight(blk, blk.metric)) blk.sets.forEach(function (s) { s.weight = null; });
   return blk;
+}
+
+function setsFromHistory(blk) {
+  var last = lastSessionFor(blk.exerciseId, null, blk.equipment || null);
+  var unit = defaultUnit();
+  var from = last && last.block.sets.length ? last.block.sets
+    : [0, 1, 2].map(function () { return blk.metric === "time" ? { seconds: 30 } : { reps: 10 }; });
+  return from.slice(0, 10).map(function (s) {
+    return { reps: s.reps == null ? null : s.reps, seconds: s.seconds == null ? null : s.seconds,
+      weight: s.weight == null ? null : s.weight, distance: null, unit: unit, distUnit: "mi", prefill: true };
+  });
 }
 
 function toPlans(list) {
@@ -177,11 +191,12 @@ function toPlans(list) {
   var lastDay = dateInputValue(last.toISOString());
   return (list || []).filter(function (p) {
     return p && /^\d{4}-\d{2}-\d{2}$/.test(p.date || "") && p.date >= today && p.date <= lastDay;
-  }).slice(0, 14).map(function (p) {
+  }).slice(0, 24).map(function (p) {
     var blocks = (p.exercises || []).map(function (x) { return toBlock(x, true); }).filter(Boolean);
     return {
       id: uid("plan"), date: p.date, title: String(p.title || "Workout").slice(0, 40),
-      note: p.note ? String(p.note).slice(0, 140) : null, source: "ai", doneId: null,
+      note: p.note ? String(p.note).slice(0, 200) : null, source: "ai", doneId: null,
+      replaces: p.replaces ? String(p.replaces).slice(0, 40) : null,
       kind: blocks.length === 1 && blocks[0].metric === "cardio" ? "cardio" : "lift", exercises: blocks
     };
   }).filter(function (p) { return p.exercises.length; })
@@ -205,33 +220,42 @@ function bubble(entry, i) {
   return entry.who === "pal" ? '<div class="pal-row">' + sparkImg("sm") + msg + '</div>' : msg;
 }
 
-function planCardsHtml(entry) {
+function planCardsHtml(entry, at) {
   var plans = entry.data;
   if (entry.added) {
-    return '<div class="pal-done">' + SPARK + ' On your calendar. Tap a ringed day on Home to see it, start it or change it.' +
-      '<button class="btn btn-ghost btn-block" data-pal-cal>See my calendar</button></div>';
+    return '<div class="pal-done">' + SPARK + ' ' + (entry.updated
+        ? 'Updated your plan for ' + esc(calendarDate(planDate(entry.updated).toISOString())) + '.'
+        : 'On your calendar.') + ' Tap a ringed day on Home to see it, start it or change it.' +
+      '<button class="btn btn-ghost btn-block" data-pal-cal="' + at + '">See my calendar</button></div>';
   }
-  return '<div class="pal-plans">' + plans.map(function (p, i) {
+  var old = entry.replaced
+    ? '<div class="pal-done is-old">' + (plans.length ? entry.replaced + (entry.replaced === 1 ? " day was" : " days were") + ' changed in the plan below.'
+        : 'Changed in the plan below.') + '</div>'
+    : '';
+  if (!plans.length) return old;
+  return old + '<div class="pal-plans">' + plans.map(function (p, i) {
     return '<div class="pal-plan">' +
-      '<div class="pal-plan-head"><span class="pal-plan-day">' + esc(calendarDate(planDate(p).toISOString())) + '</span>' +
-        '<button class="pal-plan-x" data-pal-drop="' + i + '" aria-label="Leave out ' + esc(p.title) + '">&times;</button></div>' +
+      '<div class="pal-plan-head"><span class="pal-plan-day">' + esc(calendarDate(planDate(p).toISOString())) +
+          (p.replaces ? ' <span class="pal-plan-upd">Update</span>' : '') + '</span>' +
+        '<button class="pal-plan-x" data-pal-drop="' + at + ':' + i + '" aria-label="Leave out ' + esc(p.title) + '">&times;</button></div>' +
       '<div class="pal-plan-title">' + esc(p.title) + '</div>' +
       (p.note ? '<div class="pal-plan-note">' + esc(p.note) + '</div>' : '') +
       p.exercises.map(function (b) { return '<div class="pal-plan-ex">' + esc(blockLine(b)) + '</div>'; }).join("") +
     '</div>';
   }).join("") + '</div>' +
   (plans.length
-    ? '<button class="btn btn-primary btn-block" data-pal-add>Add ' + plans.length + (plans.length === 1 ? " day" : " days") + ' to my calendar</button>' +
+    ? '<button class="btn btn-primary btn-block" data-pal-add="' + at + '">' + (plans.every(function (p) { return p.replaces; })
+        ? 'Update my calendar' : 'Add ' + plans.length + (plans.length === 1 ? " day" : " days") + ' to my calendar') + '</button>' +
       '<p class="pal-sub">Planned days only go on your calendar. Log anything you like in between.</p>'
     : '');
 }
 
-function logCardHtml(entry) {
+function logCardHtml(entry, at) {
   if (entry.added) return '<div class="pal-done">' + SPARK + ' In your log. Check it, then Finish workout.</div>';
   return '<div class="pal-plan">' + entry.data.map(function (b) {
     return '<div class="pal-plan-ex">' + esc(blockLine(b)) + '</div>';
   }).join("") + '</div>' +
-  '<button class="btn btn-primary btn-block" data-pal-log>Put it in my log</button>';
+  '<button class="btn btn-primary btn-block" data-pal-log="' + at + '">Put it in my log</button>';
 }
 
 function threadHtml() {
@@ -240,7 +264,7 @@ function threadHtml() {
       '<span>Plans go on your calendar as planned days, so they never get in the way of what you log.</span></div>';
   }
   return thread.map(function (t, i) {
-    var extra = t.kind === "plans" ? planCardsHtml(t) : t.kind === "log" ? logCardHtml(t) : "";
+    var extra = t.kind === "plans" ? planCardsHtml(t, i) : t.kind === "log" ? logCardHtml(t, i) : "";
     return bubble(t, i) + (extra ? '<div class="pal-extra">' + extra + '</div>' : '');
   }).join("") + (busy ? '<div class="pal-row">' + sparkImg("sm") + '<div class="pal-msg is-pal is-typing">' +
     (waitNote ? '<span class="pal-wait" role="status">' + esc(waitNote) + '</span>' : LOADING_NOTE) + skeletonHtml("row", 1) + '</div></div>' : '');
@@ -288,7 +312,7 @@ export function openPal(opts) {
   var ask = function (text, retried) {
     busy = true;
     draw(el);
-    askPal(text, aboutYou()).then(function (res) {
+    askPal(text, aboutYou(), history()).then(function (res) {
       busy = false;
       waitNote = "";
       var kept = addNotes(res.remember);
@@ -296,17 +320,25 @@ export function openPal(opts) {
         ? '<span class="pal-noted">' + NOTE_ICON + ' Remembered: ' + kept.map(function (n) { return esc(n.text); }).join("; ") +
           ' <button type="button" class="text-link" data-pal-undo="' + kept.map(function (n) { return esc(n.id); }).join(",") + '">Undo</button></span>'
         : "");
+      var said = String(res.message || "");
       if (res.kind === "plans") {
         var plans = toPlans(res.plans);
-        thread.push({ who: "pal", kind: "plans", data: plans,
-          html: msg || "Here's a plan." + (plans.length ? "" : " (Nothing I could put on a calendar, though. Try naming the days.)") });
+        if (plans.length) {
+          supersede(plans);
+          thread.push({ who: "pal", kind: "plans", data: plans, text: said, html: msg || "Here's a plan." });
+        } else {
+          // never "Here's your plan!" with no plan to show
+          var none = "I couldn\u2019t put that plan together. Try asking again, maybe naming the day.";
+          thread.push({ who: "pal", text: none, html: esc(none) });
+        }
       } else if (res.kind === "log") {
         var blocks = (res.exercises || []).map(function (x) { return toBlock(x, false); }).filter(Boolean);
+        var cant = "I couldn't turn that into sets. Try something like \u201c3x8 bench at 185\u201d.";
         thread.push(blocks.length
-          ? { who: "pal", kind: "log", data: blocks, html: msg || "Here's what I got." }
-          : { who: "pal", html: "I couldn't turn that into sets. Try something like \u201c3x8 bench at 185\u201d." });
+          ? { who: "pal", kind: "log", data: blocks, text: said, html: msg || "Here's what I got." }
+          : { who: "pal", text: cant, html: esc(cant) });
       } else {
-        thread.push({ who: "pal", html: msg || "Hmm, I'm not sure." });
+        thread.push({ who: "pal", text: said, html: msg || "Hmm, I'm not sure." });
       }
       draw(el);
     }, function (err) {
@@ -330,7 +362,7 @@ export function openPal(opts) {
     var text = input.value.trim();
     if (!text || busy) return;
     input.value = "";
-    thread.push({ who: "me", html: esc(text) });
+    thread.push({ who: "me", text: text, html: esc(text) });
     ask(text, false);
   };
   el.querySelector("#pal-send").addEventListener("click", send);
@@ -356,10 +388,12 @@ function draw(el) {
   });
   var chips = el.querySelector("#pal-chips");
   if (chips) chips.hidden = thread.length > 0;
+  var entryOf = function (b, attr) { return thread[Number(String(b.getAttribute(attr)).split(":")[0])] || null; };
   box.querySelectorAll("[data-pal-drop]").forEach(function (b) {
     b.addEventListener("click", function () {
-      var entry = lastOf("plans");
-      entry.data.splice(Number(b.getAttribute("data-pal-drop")), 1);
+      var entry = entryOf(b, "data-pal-drop");
+      if (!entry) return;
+      entry.data.splice(Number(b.getAttribute("data-pal-drop").split(":")[1]), 1);
       draw(el);
     });
   });
@@ -370,26 +404,33 @@ function draw(el) {
     thread.pop();                      // the error goes; the question stays
     retryAsk(last.retry);
   });
-  var add = box.querySelector("[data-pal-add]");
-  if (add) add.addEventListener("click", function () {
-    var entry = lastOf("plans");
-    addPlans(entry.data);
-    entry.added = true;
-    draw(el);
+  box.querySelectorAll("[data-pal-add]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var entry = entryOf(b, "data-pal-add");
+      if (!entry || entry.added) return;
+      // an update takes the place of the plan it changes
+      var replaced = addPlans(entry.data, true);
+      entry.added = true;
+      entry.updated = replaced && entry.data.length === 1 ? entry.data[0] : null;
+      draw(el);
+    });
   });
-  var cal = box.querySelector("[data-pal-cal]");
-  if (cal) cal.addEventListener("click", function () {
-    var first = (lastOf("plans") || {}).data;
-    if (first && first[0]) { var d = planDate(first[0]); setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }
-    closeListSheet();
-    activateTab("home");
+  box.querySelectorAll("[data-pal-cal]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var first = (entryOf(b, "data-pal-cal") || {}).data;
+      if (first && first[0]) { var d = planDate(first[0]); setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }
+      closeListSheet();
+      activateTab("home");
+    });
   });
-  var log = box.querySelector("[data-pal-log]");
-  if (log) log.addEventListener("click", function () {
-    var entry = lastOf("log");
-    entry.added = true;
-    closeListSheet();
-    fillDraftWith(entry.data, null);
+  box.querySelectorAll("[data-pal-log]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var entry = entryOf(b, "data-pal-log");
+      if (!entry || entry.added) return;
+      entry.added = true;
+      closeListSheet();
+      fillDraftWith(entry.data, null);
+    });
   });
   // newest at the bottom, in view
   var sheet = el.closest(".modal-sheet");
@@ -432,9 +473,47 @@ function showNotes(el, on) {
   input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
 }
 
-function lastOf(kind) {
-  for (var i = thread.length - 1; i >= 0; i--) if (thread[i].kind === kind) return thread[i];
-  return null;
+/* The chat so far, for Spark to follow along ("add it after the back day").
+   Plain words, oldest first; Spark's plan and log cards as short summaries.
+   The question being asked now (the last line) is sent on its own. */
+var HISTORY_TURNS = 10;
+function history() {
+  var past = thread.slice();
+  if (past.length && past[past.length - 1].who === "me") past.pop();
+  return past.filter(function (t) { return !t.error && (t.text || t.data); }).slice(-HISTORY_TURNS).map(function (t) {
+    var text = t.text || "";
+    if (t.kind === "plans") {
+      text += (t.data.length ? "\n[Plan shown" + (t.added ? ", added to their calendar" : ", not added yet") + ": " +
+        t.data.map(function (p) {
+          return p.date + " \u201c" + p.title + "\u201d: " + p.exercises.map(blockLine).join("; ");
+        }).join(" | ") + "]" : "");
+    } else if (t.kind === "log") {
+      text += "\n[Log shown" + (t.added ? ", put in their log" : "") + ": " + t.data.map(blockLine).join("; ") + "]";
+    }
+    return { who: t.who, text: text.trim().slice(0, 800) };
+  });
+}
+
+/* A newer plan takes over from a card not added yet, so only one can be
+   added: one for the same day and title (or that says it replaces that
+   title), or one with all of that card's exercises in it ("add the abs to
+   the back day instead": the ab day card steps aside). */
+function supersede(plans) {
+  thread.forEach(function (t) {
+    if (t.kind !== "plans" || t.added) return;
+    var before = t.data.length;
+    t.data = t.data.filter(function (q) {
+      return !plans.some(function (p) {
+        var moved = q.exercises.every(function (e) {
+          return p.exercises.some(function (x) { return x.exerciseId === e.exerciseId; });
+        });
+        return moved || (p.date === q.date && [p.replaces, p.title].filter(Boolean).some(function (n) {
+          return n.toLowerCase() === String(q.title).toLowerCase();
+        }));
+      });
+    });
+    if (t.data.length !== before) t.replaced = (t.replaced || 0) + before - t.data.length;
+  });
 }
 
 /* ----------------------------- startup ----------------------------- */

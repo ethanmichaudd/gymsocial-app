@@ -428,3 +428,129 @@ test("Next up follows the kind of day: on a Back plan, your back days come first
   check("no console errors", errors.length === 0, errors.join(" || "));
   await context.close();
 });
+
+test("Spark follows the chat: repeat a day, then add to it instead of asking what you mean", async ({ browser }) => {
+  const d1 = ymd(inDays(1)), d2 = ymd(inDays(2));
+  const back = [{ name: "Back Squat", cardio: false, equipment: "Barbell", sets: [] }];       // no sets: what you did last time
+  const abs = [{ name: "Hanging Leg Raise", cardio: false, sets: [{ reps: 12 }, { reps: 12 }] }, { name: "Plank", cardio: false, sets: [{ seconds: 60 }] }];
+  const replies = [
+    // 1. "Here's your plan!" with nothing usable: it must not pretend
+    { kind: "plans", message: "Here is your Back Day routine set for tomorrow!", plans: [{ date: "2020-01-01", title: "Back Day", exercises: back }] },
+    // 2. the repeat, its sets missing
+    { kind: "plans", message: "Here's your back day again for tomorrow.", plans: [{ date: d1, title: "Back Day", exercises: back }] },
+    // 3. an ab day on the day after
+    { kind: "plans", message: "Here's an ab day.", plans: [{ date: d2, title: "Ab Day", exercises: abs }] },
+    // 4. "add it after the back day": the whole back day, abs at the end, replacing it
+    { kind: "plans", message: "Here's tomorrow's back day with the abs after it.", plans: [{ date: d1, title: "Back & Abs", replaces: "Back Day", exercises: back.concat(abs) }] },
+  ];
+  let n = 0;
+  const { context, page, db, errors } = await open(browser, { reply: () => replies[n++] });
+  const say = async (t) => { await page.fill("#pal-input", t); await page.click("#pal-send"); await page.waitForTimeout(900); };
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+
+  await say("I plan on repeating my back day tomorrow. Plan it for me");
+  let thread = flat(await page.innerText(".pal-thread"));
+  check("no plan it could use: says so, never 'set for tomorrow' with no card", !/set for tomorrow/.test(thread) && /couldn.t put that plan together/.test(thread) &&
+    (await page.locator(".pal-plan").count()) === 0, thread);
+  check("the first ask has no history yet", Array.isArray(db.pal[0].body.history) && db.pal[0].body.history.length === 0);
+
+  await say("Try again please");
+  const cards = await page.locator(".pal-plan").allInnerTexts();
+  check("a planned exercise with no sets gets last time's (Back Squat 245)", cards.length === 1 && /Back Squat \(Barbell\).*245/.test(flat(cards[0])), cards.join(" | "));
+  check("the second ask carries the chat: both questions and Spark's honest reply", (() => {
+    const h = db.pal[1].body.history;
+    return h.length === 2 && h[0].who === "me" && /repeating my back day/.test(h[0].text) && h[1].who === "pal" && /couldn.t put that plan together/.test(h[1].text);
+  })(), JSON.stringify(db.pal[1].body.history));
+  await page.click('[data-pal-add="3"]'); await page.waitForTimeout(400);
+  let st = await state(page);
+  check("added: one Back Day tomorrow", st.settings.plans.length === 1 && st.settings.plans[0].title === "Back Day" && st.settings.plans[0].date === d1);
+
+  await say("Now plan me an ab workout");
+  check("the plan on the calendar is sent with its exercises", (db.pal[2].body.context.planned || []).some((p) => p.startsWith(d1 + " Back Day: Back Squat")), JSON.stringify(db.pal[2].body.context.planned));
+  await say("Don't add it to Thursday's, add it after the back day");
+  const h = db.pal[3].body.history;
+  check("Spark sees the Ab Day it proposed and that Back Day is on the calendar", /Ab Day.*Hanging Leg Raise/.test(h[h.length - 1].text) &&
+    h.some((t) => /added to their calendar.*Back Day/.test(t.text)), JSON.stringify(h.slice(-2)));
+  thread = flat(await page.innerText(".pal-thread"));
+  check("the Ab Day card steps aside: its exercises moved into the back day", /Changed in the plan below/.test(thread) &&
+    (await page.locator("[data-pal-add]").count()) === 1, thread);
+  const last = page.locator(".pal-extra").last();
+  check("the update card: back first, then abs, and its button says Update",
+    /Update/.test(await last.innerText()) && /Back Squat[\s\S]*Hanging Leg Raise[\s\S]*Plank/.test(await last.innerText()) &&
+    /Update my calendar/.test(await last.locator("[data-pal-add]").innerText()), await last.innerText());
+  await shot(page, "pal-update");
+  await last.locator("[data-pal-add]").click(); await page.waitForTimeout(400);
+  st = await state(page);
+  check("Update: the back day is replaced, not doubled, abs at the end", st.settings.plans.length === 1 && st.settings.plans[0].title === "Back & Abs" &&
+    st.settings.plans[0].date === d1 && st.settings.plans[0].exercises.length === 3 && !("replaces" in st.settings.plans[0]), JSON.stringify(st.settings.plans));
+  check("and it says it updated it", /Updated your plan for/.test(await page.innerText(".pal-thread")));
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Spark: a newer plan for the same day replaces the card you hadn't added", async ({ browser }) => {
+  const d1 = ymd(inDays(1)), d3 = ymd(inDays(3));
+  const run = (m) => ({ name: "Run", cardio: true, minutes: m });
+  const replies = [
+    { kind: "plans", message: "Two days.", plans: [{ date: d1, title: "Easy Run", exercises: [run(20)] }, { date: d3, title: "Leg Day", exercises: [{ name: "Back Squat", cardio: false, sets: [{ reps: 5, weight: 225 }] }] }] },
+    { kind: "plans", message: "Longer run, then.", plans: [{ date: d1, title: "Easy Run", exercises: [run(40)] }] },
+  ];
+  let n = 0;
+  const { context, page, errors } = await open(browser, { reply: () => replies[n++] });
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  await page.fill("#pal-input", "Plan a run and a leg day"); await page.click("#pal-send"); await page.waitForTimeout(900);
+  await page.fill("#pal-input", "Make the run 40 minutes"); await page.click("#pal-send"); await page.waitForTimeout(900);
+  const thread = flat(await page.innerText(".pal-thread"));
+  check("the old run is gone from the first card, which says a day changed below", /1 day was changed in the plan below/.test(thread) &&
+    (await page.locator(".pal-plan").count()) === 2, thread);
+  check("each card has its own Add button", (await page.locator("[data-pal-add]").count()) === 2);
+  await page.click('[data-pal-add="1"]'); await page.waitForTimeout(300);     // the leg day, from the first card
+  await page.click('[data-pal-add="3"]'); await page.waitForTimeout(300);     // the 40-minute run
+  const st = await state(page);
+  const runs = st.settings.plans.filter((p) => p.title === "Easy Run");
+  check("both added from their own cards: one 40-minute run, one leg day", st.settings.plans.length === 2 && runs.length === 1 &&
+    runs[0].exercises[0].sets[0].seconds === 2400 && st.settings.plans.some((p) => p.title === "Leg Day" && p.date === d3), JSON.stringify(st.settings.plans));
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Spark: a real back-and-forth, then a 4-week marathon block", async ({ browser }) => {
+  // 20 runs over 4 weeks: 5 a week, long run on Sunday-ish, details in the note
+  const runs = [];
+  for (let w = 0; w < 4; w++) for (let r = 0; r < 5; r++) {
+    const day = 1 + w * 7 + [0, 1, 3, 4, 6][r];
+    const long = r === 4;
+    runs.push({ date: ymd(inDays(day)), title: long ? "Long Run" : r === 2 ? "Tempo Run" : "Easy Run",
+      note: long ? "Conversational pace the whole way." : r === 2 ? "1 mi easy, 3 mi at tempo, 1 mi easy." : "Easy, conversational pace.",
+      exercises: [{ name: "Run", cardio: true, distance: long ? 8 + w : 4, distUnit: "mi" }] });
+  }
+  const answer = (m) => ({ kind: "answer", message: m });
+  const replies = [
+    answer("Nice! When is the race, and how far do you run now?"),
+    { ...answer("April 19 gives you about 20 weeks. I'll remember it."), remember: ["Marathon on April 19, 2027"] },
+    { kind: "plans", message: "Here are weeks 1 to 4 of your build. Ask for the next block when you're close.", plans: runs },
+    answer("Long runs grow about a mile a week so your legs adapt without getting hurt."),
+  ];
+  let n = 0;
+  const { context, page, db, errors } = await open(browser, { reply: () => replies[n++] });
+  const say = async (t) => { await page.fill("#pal-input", t); await page.press("#pal-input", "Enter"); await page.waitForTimeout(900); };
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  await say("I'm training for my first marathon");
+  await say("It's April 19 and I run about 15 miles a week");
+  await say("Plan my training");
+  await say("Why does the long run go up each week?");
+  const thread = flat(await page.innerText(".pal-thread"));
+  check("4 questions, 4 answers, in order", (await page.locator(".pal-msg.is-me").count()) === 4 && (await page.locator(".pal-msg.is-pal").count()) === 4 &&
+    /first marathon.*When is the race.*April 19 and I run.*20 weeks.*Plan my training.*weeks 1 to 4.*Why does the long run.*grow about a mile/.test(thread), thread.slice(0, 500));
+  check("each ask carries everything before it", db.pal.map((p) => p.body.history.length).join(",") === "0,2,4,6", db.pal.map((p) => p.body.history.length).join(","));
+  check("the last ask knows the plan it showed", /weeks 1 to 4[\s\S]*Plan shown, not added yet[\s\S]*Long Run/.test(db.pal[3].body.history[5].text), db.pal[3].body.history[5].text.slice(0, 200));
+  check("the race date is remembered", (await state(page)).settings.palNotes.some((x) => /April 19/.test(x.text)));
+  check("all 20 runs shown, with their notes", (await page.locator(".pal-plan").count()) === 20 && /3 mi at tempo/.test(thread));
+  check("one button for all 20", /Add 20 days to my calendar/.test(await page.innerText("[data-pal-add]")));
+  await page.click("[data-pal-add]"); await page.waitForTimeout(400);
+  const st = await state(page);
+  check("20 runs on the calendar, long runs 8 to 11 mi", st.settings.plans.length === 20 &&
+    st.settings.plans.filter((p) => p.title === "Long Run").map((p) => p.exercises[0].sets[0].distance).join(",") === "8,9,10,11");
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
