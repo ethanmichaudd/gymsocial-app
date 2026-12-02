@@ -1234,7 +1234,7 @@ export function renderLog() {
      1. what followed the last exercise, on days with this title
      2. failing that, what followed it on any day
      3. failing that, what else you do on days with this title
-   With nothing added yet: what you usually start with (on this kind of day).
+   Nothing is suggested until you've added a first exercise.
    One tap adds it, filled in from last time. Worked out on the phone:
    instant, works offline. Shown on the Log screen and when planning or
    editing a workout. */
@@ -1278,19 +1278,14 @@ function nextUpIds(exercises, title, excludeWorkoutId) {
       .map(function (k) { return idFor[k]; });
   };
   var after = function (list, i) { return i > 0 && nameOf(list[i - 1].exerciseId) === nameOf(last.exerciseId); };
-  var first = function (list, i) { return i === 0; };
   var any = function () { return true; };
 
+  if (!last) return [];
   var picks = [];
   var add = function (ids) { ids.forEach(function (id) { if (picks.indexOf(id) === -1) picks.push(id); }); };
-  if (last) {
-    add(tally(alike, after));
-    if (picks.length < 3) add(tally(all, after));
-    if (picks.length < 3) add(tally(alike, any));
-  } else {
-    add(tally(alike.length ? alike : all, first));
-    if (picks.length < 3 && alike.length) add(tally(alike, any));
-  }
+  add(tally(alike, after));
+  if (picks.length < 3) add(tally(all, after));
+  if (picks.length < 3) add(tally(alike, any));
   return picks.slice(0, 3).filter(function (id) { return findExercise(id); });
 }
 
@@ -1301,7 +1296,7 @@ function renderNextUpInto(el, draftObj, title, excludeWorkoutId, rerender) {
   var ids = cardio ? [] : nextUpIds(draftObj.exercises, title, excludeWorkoutId);
   el.hidden = !ids.length;
   if (!ids.length) { el.innerHTML = ""; return; }
-  el.innerHTML = '<span class="next-up-label">' + (draftObj.exercises.length ? "Next up" : "Start with") + '</span>' +
+  el.innerHTML = '<span class="next-up-label">Next up</span>' +
     ids.map(function (id) {
       return '<button type="button" class="next-up-chip" data-next-up="' + esc(id) + '">+ ' + esc(findExercise(id).name) + '</button>';
     }).join("");

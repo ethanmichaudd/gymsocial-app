@@ -343,8 +343,10 @@ function legDays(d) {
 test("Next up: what you usually do next, from your own workouts", async ({ browser }) => {
   const { context, page, errors } = await open(browser, { tweak: legDays });
   await page.click('[data-tab="log"]'); await page.waitForTimeout(400);
-  check("nothing added yet: what you usually start with", /Start with/i.test(await page.innerText("#next-up")) && /Back Squat/.test(await page.innerText("#next-up")));
-  await page.locator('#next-up .next-up-chip', { hasText: "Back Squat" }).click(); await page.waitForTimeout(300);
+  check("nothing added yet: no suggestions", await page.locator("#next-up").isHidden());
+  await page.click("#add-exercise-btn"); await page.waitForTimeout(300);
+  await page.fill("#exercise-search", "Back Squat"); await page.waitForTimeout(300);
+  await page.locator("#exercise-modal-list .picker-row:not(.is-create)").first().click(); await page.waitForTimeout(300);
   const chips = await page.locator("#next-up .next-up-chip").allInnerTexts();
   check("after Back Squat: Leg Press first (3 times), then Calf Raise (once)", chips.join(" | ") === "+ Leg Press | + Calf Raise", chips.join(" | "));
   await page.screenshot({ path: SCREENS + "/next-up.png" });
@@ -413,8 +415,10 @@ test("Next up follows the kind of day: on a Back plan, your back days come first
   await tapDay(page, tomorrow);
   await page.click("#day-plan"); await page.waitForTimeout(400);
   await page.fill("#edit-title", "Back"); await page.waitForTimeout(400);
-  check("planning a Back day: starts with what your back days start with", /Lat Pulldown/.test(await page.innerText("#edit-next-up")));
-  await page.locator("#edit-next-up .next-up-chip", { hasText: "Lat Pulldown" }).click(); await page.waitForTimeout(300);
+  check("nothing added yet: no suggestions", await page.locator("#edit-next-up").isHidden());
+  await page.click("#edit-add-exercise-btn"); await page.waitForTimeout(300);
+  await page.fill("#exercise-search", "Lat Pulldown"); await page.waitForTimeout(300);
+  await page.locator("#exercise-modal-list .picker-row:not(.is-create)").first().click(); await page.waitForTimeout(300);
   const chips = await page.locator("#edit-next-up .next-up-chip").allInnerTexts();
   check("after Lat Pulldown: Seated Row first (your back days), then Leg Press (other days)", chips[0] === "+ Seated Row" && chips.includes("+ Leg Press"), chips.join(" | "));
   await page.screenshot({ path: SCREENS + "/next-up-plan.png" });
