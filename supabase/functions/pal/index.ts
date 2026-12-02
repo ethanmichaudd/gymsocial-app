@@ -95,6 +95,10 @@ const SCHEMA = {
       },
     },
     exercises: { type: "ARRAY", items: EXERCISE, description: "kind log only" },
+    remember: {
+      type: "ARRAY", items: { type: "STRING" },
+      description: "Lasting facts the user just told you about themselves that matter for training (limits, goals, schedule, equipment), in a few words each. Usually empty.",
+    },
   },
   required: ["kind", "message"],
 };
@@ -112,7 +116,9 @@ Plans:
 - Weights come from their history: the same as last time, or at most about 5% more, rounded to 2.5 (lb) or 1.25 (kg). With no history, give reps and leave weight null.
 - Mostly 3 to 5 exercises a lifting day, 2 to 4 sets each. Cardio is one exercise with minutes and/or distance.
 - A plan for a single day the user named is fine; so is a full week.
-Safety: you are not a doctor. For pain, injury, illness or anything medical, say to stop and see a professional, kind "answer", no plan.
+Notes: "notes" in About me are things the user asked you to remember. Follow them in every plan: plan around a limitation (lighter, or a different exercise that avoids it), respect a schedule or a goal. Never refuse a plan because of a note.
+Remembering: when the user tells you something lasting about themselves that matters for training ("I have a bad left shoulder", "I'm training for a 5K in March", "my gym has no squat rack", "I only train mornings", or "remember that..."), put it in "remember": short, in their words, and say in the message that you'll remember it. Not one-off things about today, not anything already in notes, at most 3.
+Safety: you are not a doctor. For new or current pain, an injury that just happened, illness or anything medical, say to stop and see a professional, kind "answer", no plan.
 Write the message in American English.`;
 
 Deno.serve(async (req) => {

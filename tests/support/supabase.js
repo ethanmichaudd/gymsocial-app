@@ -311,11 +311,16 @@ export async function installMaps(context, db) {
   };
   await context.route("https://tile.openstreetmap.org/**", tile);
   await context.route(/^https:\/\/[a-d]\.basemaps\.cartocdn\.com\//, tile);
-  await context.route("https://overpass-api.de/**", (route) => {
+  // the map's gym data (Overpass) and its second server; db.osmFail = a status
+  // to answer with instead (both servers), to see the app cope
+  const overpass = (route) => {
     const body = decodeURIComponent((route.request().postData() || "").replace(/^data=/, "").replace(/\+/g, " "));
-    db.overpass.push({ q: body, referer: route.request().headers()["referer"] || "", method: route.request().method() });
+    db.overpass.push({ q: body, url: route.request().url(), referer: route.request().headers()["referer"] || "", method: route.request().method() });
+    if (db.osmFail) return route.fulfill({ status: db.osmFail, headers: { "access-control-allow-origin": "*", "content-type": "text/html" }, body: "<h1>" + db.osmFail + "</h1>" });
     return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: JSON.stringify(db.osm || OSM_GYMS) });
-  });
+  };
+  await context.route("https://overpass-api.de/**", overpass);
+  await context.route("https://overpass.kumi.systems/**", overpass);
   await context.route("https://nominatim.openstreetmap.org/**", (route) => {
     const u = new URL(route.request().url());
     if (u.pathname.endsWith("/reverse")) {

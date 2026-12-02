@@ -376,31 +376,67 @@ function gymFromElement(el) {
   };
 }
 
-function askCell(cell) {
-  if (asking[cell.key]) return asking[cell.key];
+/* The free Overpass servers are busy and can take half a minute to answer
+   (they also turn some requests away with 406 or 429), so: one request for
+   all the squares a view needs, a long wait before giving up, and the
+   second public server if the first says no. */
+const PLACES_TIMEOUT_MS = 45000;
+const MIRROR = "https://overpass.kumi.systems/api/interpreter";
+
+function timeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+}
+
+async function askOnce(url, q) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: "data=" + encodeURIComponent(q),
+    signal: timeoutSignal(PLACES_TIMEOUT_MS),
+  });
+  if (!res.ok) { const e = new Error("Nearby gyms lookup failed (" + res.status + ")."); e.status = res.status; throw e; }
+  return res.json();
+}
+
+function askCells(cells, force) {
+  const key = cells.map((c) => c.key).join("|");
+  if (asking[key]) return asking[key];
   const job = placesQueue.then(async () => {
-    if (fresh(cell) || Date.now() < placesBlocked) return;
+    const todo = cells.filter((c) => !fresh(c));
+    if (!todo.length) return;
+    // told to slow down: wait, unless you asked again yourself
+    if (!force && Date.now() < placesBlocked) throw new Error("Nearby gyms lookup is paused.");
     const gap = placesLast + PLACES_GAP_MS - Date.now();
     if (gap > 0) await wait(gap);
     placesLast = Date.now();
-    const box = "(" + [cell.s, cell.w, cell.n, cell.e].map((v) => v.toFixed(2)).join(",") + ")";
-    const q = "[out:json][timeout:20];(nwr[\"leisure\"=\"fitness_centre\"]" + box +
-      ";nwr[\"amenity\"=\"gym\"]" + box + ";);out center tags 300;";
-    const res = await fetch(config.placesUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "data=" + encodeURIComponent(q),
-    });
-    if (res.status === 429 || res.status === 504) placesBlocked = Date.now() + BACKOFF_MS;
-    if (!res.ok) throw new Error("Nearby gyms lookup failed (" + res.status + ").");
-    const out = await res.json();
+    const s = Math.min(...todo.map((c) => c.s)), w = Math.min(...todo.map((c) => c.w));
+    const n = Math.max(...todo.map((c) => c.n)), e = Math.max(...todo.map((c) => c.e));
+    const box = "(" + [s, w, n, e].map((v) => v.toFixed(2)).join(",") + ")";
+    const q = "[out:json][timeout:40];(nwr[\"leisure\"=\"fitness_centre\"]" + box +
+      ";nwr[\"amenity\"=\"gym\"]" + box + ";);out center tags 500;";
+    const urls = [config.placesUrl];
+    if (config.placesUrl === DEFAULTS.placesUrl) urls.push(MIRROR);
+    let out = null, last = null;
+    for (const url of urls) {
+      try { out = await askOnce(url, q); break; } catch (err) { last = err; }
+    }
+    if (!out) {
+      if (last && (last.status === 429 || last.status === 406)) placesBlocked = Date.now() + 2 * 60 * 1000;
+      throw last || new Error("Nearby gyms lookup failed.");
+    }
     const gyms = (out.elements || []).map(gymFromElement).filter(Boolean);
-    loadPlaces()[cell.key] = { t: Date.now(), gyms };
+    // each square keeps its own gyms, so later views can reuse them
+    todo.forEach((c) => {
+      loadPlaces()[c.key] = { t: Date.now(), gyms: gyms.filter((g) => g.lat >= c.s && g.lat < c.n && g.lng >= c.w && g.lng < c.e) };
+    });
     savePlaces();
   });
   placesQueue = job.catch(() => {});
-  asking[cell.key] = job.finally(() => { delete asking[cell.key]; });
-  return asking[cell.key];
+  asking[key] = job.finally(() => { delete asking[key]; });
+  return asking[key];
 }
 
 /** Gyms already on this phone for a view { s, w, n, e }, from earlier lookups. */
@@ -422,10 +458,13 @@ export function canAskNearby(b) {
   return config.places && cellsFor(b).length <= MAX_CELLS_ASKED;
 }
 
-/** Asks about the squares of a view not asked about lately; resolves once they're in. */
-export function lookUpNearby(b) {
-  if (!canAskNearby(b)) return Promise.resolve(false);
+/** Asks about the squares of a view not asked about lately. Resolves to
+    "asked" (new gyms may be in), "known" (nothing new to ask) or "far"
+    (zoomed out too far to ask); rejects if the service couldn't answer. */
+export function lookUpNearby(b, force) {
+  if (!config.places) return Promise.resolve("off");
+  if (!canAskNearby(b)) return Promise.resolve("far");
   const todo = cellsFor(b).filter((c) => !fresh(c));
-  if (!todo.length) return Promise.resolve(false);
-  return Promise.all(todo.map((c) => askCell(c).catch(() => null))).then(() => true);
+  if (!todo.length) return Promise.resolve("known");
+  return askCells(todo, force).then(() => "asked");
 }

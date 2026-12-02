@@ -1218,11 +1218,87 @@ export function renderLog() {
   document.getElementById("log-end").value = draft.endTime || "";
   updateDurationReadout("log", draft);
   renderExerciseBlocks(document.getElementById("exercise-blocks"), draft, renderLog, null);
+  renderNextUp(cardio);
   wirePhotoField("log-photo",
     function () { return draft.photoData || null; },
     function (d) { draft.photoData = d; saveDraft(); });
   wireLogEvents();
   saveDraft();
+}
+
+/* ---- Next up ----
+   What you usually do after the exercise you just added, from your own
+   past workouts: after Bench Press you usually do Incline Press. With
+   nothing added yet, what you usually start with. One tap adds it, filled
+   in from last time. Worked out on the phone: instant, works offline. */
+var NEXT_DAYS = 120;
+
+function nextUpIds(exercises) {
+  var since = Date.now() - NEXT_DAYS * 864e5;
+  var mine = myWorkouts().filter(function (w) { return new Date(w.performedAt).getTime() >= since; });
+  var nameOf = function (id) { var e = findExercise(id); return e ? exerciseKey(e.name) : id; };
+  var lift = function (b) { return metricOf(b) !== "cardio" && !retiredExercise(b.exerciseId); };
+  var here = {};
+  (exercises || []).forEach(function (b) { here[nameOf(b.exerciseId)] = true; });
+  var last = (exercises || []).filter(lift).slice(-1)[0];
+  var counts = {}, idFor = {};
+  mine.forEach(function (w) {
+    var list = w.exercises.filter(lift);
+    list.forEach(function (b, i) {
+      var follows = last ? i > 0 && nameOf(list[i - 1].exerciseId) === nameOf(last.exerciseId) : i === 0;
+      if (!follows) return;
+      var k = nameOf(b.exerciseId);
+      if (here[k]) return;
+      counts[k] = (counts[k] || 0) + 1;
+      idFor[k] = b.exerciseId;
+    });
+  });
+  return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })
+    .slice(0, 3).map(function (k) { return idFor[k]; })
+    .filter(function (id) { return findExercise(id); });
+}
+
+function renderNextUp(cardio) {
+  var el = document.getElementById("next-up");
+  if (!el) return;
+  var ids = cardio ? [] : nextUpIds(draft.exercises);
+  el.hidden = !ids.length;
+  if (!ids.length) { el.innerHTML = ""; return; }
+  el.innerHTML = '<span class="next-up-label">' + (draft.exercises.length ? "Next up" : "Start with") + '</span>' +
+    ids.map(function (id) {
+      return '<button type="button" class="next-up-chip" data-next-up="' + esc(id) + '">+ ' + esc(findExercise(id).name) + '</button>';
+    }).join("");
+  el.querySelectorAll("[data-next-up]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var exObj = findExercise(b.getAttribute("data-next-up"));
+      if (!exObj) return;
+      draft.exercises.push(blockFromLastTime(exObj, null, null));
+      persist();
+      renderLog();
+      buzz(8);
+    });
+  });
+}
+
+/* Swipe a superset in any workout and tap "Add superset": all of it joins
+   the one you're logging, still paired up. */
+export function addSupersetToDraft(wk, index) {
+  var blk = wk && wk.exercises[index];
+  if (!blk || !blk.superset) { addBlockToDraft(wk, index); return; }
+  var group = wk.exercises.filter(function (b) { return b.superset === blk.superset; });
+  var mine = wk.userId === state.me.id;
+  var copies = group.map(function (b) { return copyBlock(b, mine); }).filter(Boolean);
+  if (!copies.length) { showToast("Couldn\u2019t copy that one."); return; }
+  var ss = uid("ss");
+  copies.forEach(function (c) { c.superset = copies.length > 1 ? ss : null; });
+  if (draft.kind === "cardio") { draft.kind = "lift"; draft.stash = null; }
+  draft.exercises = draft.exercises.concat(copies);
+  persist();
+  saveDraft();
+  renderFab();
+  showToast("Added the superset: " + copies.map(function (c) {
+    var e = findExercise(c.exerciseId); return e ? e.name : "Exercise";
+  }).join(" + ") + ".");
 }
 
 /* ---- who you trained with ----

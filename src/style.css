@@ -1057,13 +1057,6 @@
   .req-accept { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .req-ignore { background: none; color: var(--text-muted); }
 
-  .backup-box {
-    width: 100%; height: 150px; resize: vertical;
-    background: var(--surface-2); border: 1px solid var(--border);
-    border-radius: var(--radius-sm); padding: 11px; color: var(--text);
-    font-family: "Roboto Mono", monospace; font-size: 11px; line-height: 1.5;
-    margin-bottom: 10px;
-  }
 
   /* ---------- toast ---------- */
   #toast {
@@ -1377,7 +1370,7 @@
   .switch[aria-checked="true"] span { transform: translateX(20px); }
   .switch:disabled { opacity: 0.45; cursor: default; }
 
-  /* Settings: backup and erase sit apart at the bottom */
+  /* Settings: help (tour, what's new) sits apart at the bottom */
   .settings-data {
     margin-top: 30px; padding-top: 20px;
     border-top: 1px solid var(--border);
@@ -2518,3 +2511,25 @@
 .tour-spark { width: 70px; height: auto; align-self: center; margin-bottom: 2px; }
 .tour-bubble { max-width: 82%; padding: 9px 12px; border-radius: 14px; font-size: 14px; text-align: left; background: var(--surface); border: 1px solid var(--border); color: var(--text); align-self: flex-start; }
 .tour-bubble.is-me { align-self: flex-end; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sheet-note { margin: 4px 2px 10px; font-size: 13.5px; line-height: 1.45; color: var(--text-muted); }
+
+/* ---------- Next up (log screen) ---------- */
+.next-up { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 4px 0 10px; }
+.next-up[hidden] { display: none; }
+.next-up-label { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); margin-right: 2px; }
+.next-up-chip {
+  padding: 8px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: var(--accent-bg); color: var(--accent-strong); font-family: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+}
+.swipe-act.is-ss { background: var(--accent-strong); }
+
+/* Spark's notes */
+.pal-noted { display: block; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 13px; color: var(--text-muted); }
+.pal-knows { align-self: flex-start; padding: 4px 0; border: 0; background: none; font-family: inherit; font-size: 13.5px; font-weight: 700; color: var(--accent-strong); cursor: pointer; }
+.pal-knows[hidden], .pal-box[hidden], .pal-thread[hidden], .pal-notes-view[hidden] { display: none; }
+.pal-notes-view { display: flex; flex-direction: column; gap: 10px; }
+.pal-notes-back { align-self: flex-start; font-size: 14px; }
+.pal-notes-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--text); }
+.pal-note-list { display: flex; flex-direction: column; gap: 6px; }
+.pal-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border); font-size: 14.5px; color: var(--text); }
+.pal-notes-view .pal-box input { flex: 1; min-width: 0; font-size: 16px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-family: inherit; }

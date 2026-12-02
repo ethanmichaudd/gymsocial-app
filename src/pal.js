@@ -17,7 +17,7 @@ import { askPal, currentUser } from "./store.js";
 import {
   activateTab, calendarDate, closeListSheet, dateInputValue, defaultUnit, dropsWeight, equipmentList, exerciseKey,
   esc, findExercise, lastSessionFor, LOADING_NOTE, metricOf, myWorkouts, openListSheet, signedOut,
-  skeletonHtml, state, summarizeSets, uid
+  persist, skeletonHtml, state, summarizeSets, uid
 } from "./core.js";
 import { ensureActivity } from "./cardio.js";
 import { exerciseFromWords, fillDraftWith } from "./log.js";
@@ -38,6 +38,39 @@ var busy = false;
 var waitNote = "";        // shown in the "typing" bubble while it waits to ask again
 var retryAsk = null;
 var RETRY_MS = 6000;
+var NOTE_ICON = '<span aria-hidden="true">&#128278;</span>';
+
+/* ---------- what Spark remembers about you ----------
+   Short notes, like "bad left shoulder" or "training for a 5K in March".
+   Spark adds one when you tell it something lasting (or say "remember...");
+   you can add, see and delete them. Kept in your settings, so they follow
+   you to your other phones, and sent with each question so plans use them. */
+var MAX_NOTES = 20;
+
+function notes() {
+  return state.settings.palNotes || (state.settings.palNotes = []);
+}
+
+function addNotes(list) {
+  var added = [];
+  (list || []).slice(0, 3).forEach(function (t) {
+    var text = String(t || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!text) return;
+    var key = text.toLowerCase();
+    if (notes().some(function (n) { return n.text.toLowerCase() === key; })) return;
+    var n = { id: uid("note"), text: text, at: new Date().toISOString() };
+    notes().push(n);
+    added.push(n);
+  });
+  if (notes().length > MAX_NOTES) state.settings.palNotes = notes().slice(-MAX_NOTES);
+  if (added.length) persist();
+  return added;
+}
+
+function forgetNote(id) {
+  state.settings.palNotes = notes().filter(function (n) { return n.id !== id; });
+  persist();
+}
 
 /* ---------- what the pal is told about you ----------
    Names and numbers only: your exercises, equipment, goal, and the last six
@@ -70,6 +103,7 @@ function aboutYou() {
           summarizeSets(b.sets, metricOf(b), b.equipment, name);
       }).join("; ");
     }),
+    notes: notes().map(function (n) { return n.text; }),
     planned: allPlans().filter(function (p) { return !p.doneId && planDate(p) >= new Date(new Date().setHours(0, 0, 0, 0)); })
       .map(function (p) { return p.date + " " + (p.title || "Workout"); })
   };
@@ -229,6 +263,7 @@ export function openPal(opts) {
     return;
   }
   var el = openListSheet("Spark", '<div class="pal">' +
+    '<div class="pal-notes-view" id="pal-notes" hidden></div>' +
     '<div class="pal-thread" id="pal-thread"></div>' +
     '<div class="pal-chips" id="pal-chips">' + CHIPS.map(function (c) {
       return '<button type="button" class="pal-chip" data-pal-chip="' + esc(c.replace(/^Log: /, "")) + '">' + esc(c) + '</button>';
@@ -239,6 +274,7 @@ export function openPal(opts) {
     '</div>' +
     '<p class="pal-fine">Powered by Google Gemini. On its free tier Google may use what you send to improve its products, ' +
       'so leave out anything private. Not medical advice: for pain or injury, see a professional.</p>' +
+    '<button type="button" class="pal-knows" id="pal-notes-open"></button>' +
   '</div>');
   var input = el.querySelector("#pal-input");
   if (opts && opts.prompt) input.value = opts.prompt;
@@ -255,7 +291,11 @@ export function openPal(opts) {
     askPal(text, aboutYou()).then(function (res) {
       busy = false;
       waitNote = "";
-      var msg = esc(res.message || "");
+      var kept = addNotes(res.remember);
+      var msg = esc(res.message || "") + (kept.length
+        ? '<span class="pal-noted">' + NOTE_ICON + ' Remembered: ' + kept.map(function (n) { return esc(n.text); }).join("; ") +
+          ' <button type="button" class="text-link" data-pal-undo="' + kept.map(function (n) { return esc(n.id); }).join(",") + '">Undo</button></span>'
+        : "");
       if (res.kind === "plans") {
         var plans = toPlans(res.plans);
         thread.push({ who: "pal", kind: "plans", data: plans,
@@ -294,6 +334,7 @@ export function openPal(opts) {
     ask(text, false);
   };
   el.querySelector("#pal-send").addEventListener("click", send);
+  el.querySelector("#pal-notes-open").addEventListener("click", function () { showNotes(el, true); });
   input.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
@@ -303,6 +344,16 @@ function draw(el) {
   var box = el.querySelector("#pal-thread");
   if (!box) return;
   box.innerHTML = threadHtml();
+  var knows = el.querySelector("#pal-notes-open");
+  if (knows) knows.innerHTML = NOTE_ICON + " What Spark remembers about you" + (notes().length ? " (" + notes().length + ")" : "") + " &rsaquo;";
+  box.querySelectorAll("[data-pal-undo]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      b.getAttribute("data-pal-undo").split(",").forEach(forgetNote);
+      var line = b.closest(".pal-noted");
+      if (line) line.textContent = "Okay, forgotten.";
+      draw(el);
+    });
+  });
   var chips = el.querySelector("#pal-chips");
   if (chips) chips.hidden = thread.length > 0;
   box.querySelectorAll("[data-pal-drop]").forEach(function (b) {
@@ -343,6 +394,42 @@ function draw(el) {
   // newest at the bottom, in view
   var sheet = el.closest(".modal-sheet");
   if (sheet) sheet.scrollTop = sheet.scrollHeight;
+}
+
+/* The notes, in the same sheet: see them, delete one, add your own. */
+function showNotes(el, on) {
+  var view = el.querySelector("#pal-notes");
+  view.hidden = !on;
+  ["#pal-thread", ".pal > .pal-box", "#pal-notes-open"].forEach(function (sel) {
+    var x = el.querySelector(sel); if (x) x.hidden = on;
+  });
+  var chips = el.querySelector("#pal-chips");
+  if (chips) chips.hidden = on || thread.length > 0;
+  if (!on) { draw(el); return; }
+  var list = notes();
+  view.innerHTML = '<button type="button" class="text-link pal-notes-back" id="pal-notes-back">&lsaquo; Back to chat</button>' +
+    '<h3 class="pal-notes-title">What Spark remembers</h3>' +
+    '<p class="pal-sub" style="text-align:left">Spark uses these in every plan. They\u2019re sent along with each question, and saved to your account.</p>' +
+    (list.length
+      ? '<div class="pal-note-list">' + list.map(function (n) {
+          return '<div class="pal-note"><span>' + esc(n.text) + '</span>' +
+            '<button type="button" class="pal-plan-x" data-note-del="' + esc(n.id) + '" aria-label="Forget: ' + esc(n.text) + '">&times;</button></div>';
+        }).join("") + '</div>'
+      : '<p class="pal-sub" style="text-align:left">Nothing yet. Tell Spark things like \u201cI have a bad left shoulder\u201d or \u201cI\u2019m training for a 5K,\u201d or add one here.</p>') +
+    '<div class="pal-box"><input type="text" id="pal-note-input" maxlength="120" placeholder="e.g. No squat rack at my gym">' +
+      '<button type="button" class="btn btn-primary" id="pal-note-add">Add</button></div>';
+  view.querySelector("#pal-notes-back").addEventListener("click", function () { showNotes(el, false); });
+  view.querySelectorAll("[data-note-del]").forEach(function (b) {
+    b.addEventListener("click", function () { forgetNote(b.getAttribute("data-note-del")); showNotes(el, true); });
+  });
+  var input = view.querySelector("#pal-note-input");
+  var add = function () {
+    if (!input.value.trim()) return;
+    addNotes([input.value]);
+    showNotes(el, true);
+  };
+  view.querySelector("#pal-note-add").addEventListener("click", add);
+  input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(); } });
 }
 
 function lastOf(kind) {

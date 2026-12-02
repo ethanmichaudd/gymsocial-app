@@ -21,7 +21,7 @@ import { cardioTiles, isCardioWorkout } from "./cardio.js";
 import { openGymModal } from "./gyms.js";
 import { renderHome, renderHomeDay } from "./home.js";
 import { agoShort } from "./inbox.js";
-import { addBlockToDraft, openEditWorkout, startReuse, supersetLabels } from "./log.js";
+import { addBlockToDraft, addSupersetToDraft, openEditWorkout, startReuse, supersetLabels } from "./log.js";
 import { wireSwipeRows } from "./gestures.js";
 import { authNote, openAuth } from "./settings.js";
 
@@ -1226,6 +1226,8 @@ export function openWorkoutDetail(workoutId, opts) {
     // swipe left (or hold, or ⋯) for: Add to workout, and Edit on your own
     return '<div class="swipe-row detail-ex-row' + (linked ? " is-linked" : "") + '">' +
       '<div class="swipe-actions">' +
+        (blk.superset && wk.exercises.filter(function (b) { return b.superset === blk.superset; }).length > 1
+          ? '<button class="swipe-act is-add is-ss" data-ex-ss="' + i + '">+ Add superset</button>' : '') +
         '<button class="swipe-act is-add" data-ex-add="' + i + '">+ Add to workout</button>' +
         (mine ? '<button class="swipe-act is-edit" data-ex-edit="' + i + '">Edit</button>' : '') +
       '</div>' +
@@ -1276,6 +1278,9 @@ export function openWorkoutDetail(workoutId, opts) {
   wireSwipeRows(el);
   el.querySelectorAll("[data-ex-add]").forEach(function (b) {
     b.addEventListener("click", function () { addBlockToDraft(wk, Number(b.getAttribute("data-ex-add"))); });
+  });
+  el.querySelectorAll("[data-ex-ss]").forEach(function (b) {
+    b.addEventListener("click", function () { addSupersetToDraft(wk, Number(b.getAttribute("data-ex-ss"))); });
   });
   el.querySelectorAll("[data-ex-edit]").forEach(function (b) {
     b.addEventListener("click", function () {

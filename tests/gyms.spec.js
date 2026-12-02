@@ -475,3 +475,27 @@ test("Remove gym: stays removed after a sync and a reload", async ({ browser: b 
   check("no console errors", errors.length === 0, errors.join(" || "));
   await context.close();
 });
+
+test("Gyms from the map: when the map's data is down, and when zoomed out", async ({ browser: b }) => {
+  browser = b;
+  const { context, page, db, errors } = await open({ signedIn: true });
+  db.osmFail = 406;
+  await page.click('[data-tab="gyms"]'); await page.waitForTimeout(4000);
+  check("both servers tried, once each, for the whole view", db.overpass.length === 2 && db.overpass[0].url.includes("overpass-api.de") && db.overpass[1].url.includes("kumi.systems"), JSON.stringify(db.overpass.map((o) => o.url)));
+  const sheet = flat(await page.innerText("#places-list"));
+  check("says it couldn't, with Try again", /Couldn.t load gyms around here/.test(sheet) && (await page.locator("#places-nearby-retry").count()) === 1, sheet);
+  await page.screenshot({ path: SCREENS + "/p2-osm-fail.png" });
+  db.osmFail = 0;
+  await page.click("#places-nearby-retry"); await page.waitForTimeout(3000);
+  check("Try again: the gyms come in", (await page.locator("#places-list .place-row.is-osm").count()) === 2);
+  // zoomed right out: nothing more is asked, and it says why
+  const n = db.overpass.length;
+  await page.click("#places-grab"); await page.waitForTimeout(400);       // sheet to full and back keeps the map
+  await page.click("#places-grab"); await page.waitForTimeout(400);
+  const box = await page.locator("#places-map").boundingBox();
+  for (let i = 0; i < 12; i++) { await page.mouse.move(box.x + box.width / 2, box.y + 120); await page.mouse.wheel(0, 400); await page.waitForTimeout(120); }
+  await page.waitForTimeout(1500);
+  check("zoomed out past a city: nothing more is asked", db.overpass.length === n, String(db.overpass.length - n));
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});

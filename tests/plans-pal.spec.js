@@ -7,14 +7,15 @@
  */
 import { test } from "@playwright/test";
 import { check, URL_, SCREENS } from "./support/harness.js";
-import { makeDb, install, installMaps, sessionScript } from "./support/supabase.js";
+import { makeDb, install, installMaps, sessionScript, ME, MAYA, W1, W2 } from "./support/supabase.js";
 
-async function open(browser, { signedIn = true, theme = "light", reply = null, palOff = false } = {}) {
+async function open(browser, { signedIn = true, theme = "light", reply = null, palOff = false, tweak = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, serviceWorkers: "block" });
   const db = makeDb();
   db.profiles[0].settings = { theme, customEquipment: [] };
   if (reply) db.palReply = reply;
   if (palOff) db.palOff = true;
+  if (tweak) tweak(db);
   await install(context, db); await installMaps(context, db);
   if (signedIn) await context.addInitScript(sessionScript());
   const page = await context.newPage();
@@ -287,6 +288,95 @@ test("Workout pal: what you said wins over a look-alike from your list", async (
     "Bicep Curl (Barbell) | Skull Crusher (Barbell) | Hammer Curl (Dumbbell) | Tricep Pushdown (Cable) | Preacher Curl (Machine) | Overhead Extension (Dumbbell)", names.join(" | "));
   await page.click("[data-pal-log]"); await page.waitForTimeout(500);
   check("24 sets in the log", (await page.locator("#exercise-blocks .set-v1").count()) === 24);
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Spark remembers what you tell it", async ({ browser }) => {
+  let n = 0;
+  const reply = (body) => (++n === 1
+    ? { kind: "answer", message: "Got it, I'll plan around your shoulder.", remember: ["Bad left shoulder", "Training for a 5K in March"] }
+    : { kind: "answer", message: "Sure!" });
+  const { context, page, db, errors } = await open(browser, { reply });
+  await page.click("#home-pal"); await page.waitForTimeout(300);
+  check("a way to see what it remembers", /What Spark remembers about you/.test(await page.innerText("#pal-notes-open")));
+  await page.fill("#pal-input", "I have a bad left shoulder and I'm training for a 5K in March"); await page.click("#pal-send"); await page.waitForTimeout(800);
+  check("says what it kept, with Undo", /Remembered: Bad left shoulder; Training for a 5K in March/.test(await page.innerText(".pal-thread")) && (await page.locator("[data-pal-undo]").count()) === 1);
+  let st = await page.evaluate(() => JSON.parse(localStorage.getItem("gymsocial_v1")).settings.palNotes.map((x) => x.text));
+  check("kept in your settings (so they sync)", st.join("|") === "Bad left shoulder|Training for a 5K in March", st.join("|"));
+  await page.fill("#pal-input", "plan tomorrow"); await page.click("#pal-send"); await page.waitForTimeout(800);
+  check("sent along with the next question", db.pal[1].body.context.notes.join("|") === "Bad left shoulder|Training for a 5K in March", JSON.stringify(db.pal[1].body.context.notes));
+  // see them, delete one, add one
+  await page.click("#pal-notes-open"); await page.waitForTimeout(200);
+  check("the list", (await page.locator(".pal-note").count()) === 2 && await page.locator("#pal-input").isHidden());
+  await page.screenshot({ path: SCREENS + "/pal-notes.png" });
+  await page.locator("[data-note-del]").first().click(); await page.waitForTimeout(150);
+  await page.fill("#pal-note-input", "no squat rack at my gym"); await page.click("#pal-note-add"); await page.waitForTimeout(150);
+  st = await page.evaluate(() => JSON.parse(localStorage.getItem("gymsocial_v1")).settings.palNotes.map((x) => x.text));
+  check("delete one, add your own", st.join("|") === "Training for a 5K in March|no squat rack at my gym", st.join("|"));
+  await page.click("#pal-notes-back"); await page.waitForTimeout(150);
+  check("back to the chat", await page.locator("#pal-input").isVisible() && /\(2\)/.test(await page.innerText("#pal-notes-open")));
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+/* three of your legs days went Back Squat, Leg Press, Calf Raise; one went Back Squat, Calf Raise */
+function legDays(d) {
+  const EX3 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3", EX4 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4";
+  d.exercises.push({ id: EX3, owner_id: ME, name: "Leg Press", category: "legs", metric: "reps" }, { id: EX4, owner_id: ME, name: "Calf Raise", category: "legs", metric: "reps" });
+  const base = d.workouts.find((w) => w.id === W1);
+  const day = (i, order) => {
+    const w = JSON.parse(JSON.stringify(base));
+    w.id = "dddddddd-dddd-4ddd-8ddd-dddddddddd0" + i; w.title = "Legs " + i;
+    const when = new Date(Date.now() - (i + 2) * 86400000); w.performed_at = when.toISOString(); w.ended_at = null;
+    const tmpl = w.workout_exercises[0];
+    w.workout_exercises = order.map((ex, j) => {
+      const id = crypto.randomUUID();
+      return { ...tmpl, id, workout_id: w.id, exercise_id: ex, order_index: j, workout_sets: tmpl.workout_sets.map((st) => ({ ...st, id: crypto.randomUUID(), workout_exercise_id: id, weight: ex === EX3 ? 360 : st.weight })) };
+    });
+    d.workouts.push(w);
+  };
+  const EX1 = base.workout_exercises[0].exercise_id;
+  day(1, [EX1, EX3, EX4]); day(2, [EX1, EX3, EX4]); day(3, [EX1, EX3, EX4]); day(4, [EX1, EX4]);
+}
+
+test("Next up: what you usually do next, from your own workouts", async ({ browser }) => {
+  const { context, page, errors } = await open(browser, { tweak: legDays });
+  await page.click('[data-tab="log"]'); await page.waitForTimeout(400);
+  check("nothing added yet: what you usually start with", /Start with/i.test(await page.innerText("#next-up")) && /Back Squat/.test(await page.innerText("#next-up")));
+  await page.locator('#next-up .next-up-chip', { hasText: "Back Squat" }).click(); await page.waitForTimeout(300);
+  const chips = await page.locator("#next-up .next-up-chip").allInnerTexts();
+  check("after Back Squat: Leg Press first (3 times), then Calf Raise (once)", chips.join(" | ") === "+ Leg Press | + Calf Raise", chips.join(" | "));
+  await page.screenshot({ path: SCREENS + "/next-up.png" });
+  await page.locator('#next-up .next-up-chip', { hasText: "Leg Press" }).click(); await page.waitForTimeout(300);
+  check("one tap adds it, filled in from last time", (await page.locator("#exercise-blocks .exercise-block").count()) === 2 && (await page.locator("#exercise-blocks .exercise-block").nth(1).locator(".set-v2").first().inputValue()) === "360");
+  check("and the next one after that", (await page.locator("#next-up .next-up-chip").allInnerTexts()).join("|") === "+ Calf Raise");
+  await page.click('#log-kind [data-kind="cardio"]'); await page.waitForTimeout(300);
+  check("not on a cardio log", await page.locator("#next-up").isHidden());
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
+
+test("Swipe a superset in a friend's workout: Add superset brings both, still paired", async ({ browser }) => {
+  const tweak = (d) => {
+    const w = d.workouts.find((x) => x.id === W2);
+    const a = w.workout_exercises[0];
+    const id = crypto.randomUUID();
+    const b = { ...a, id, exercise_id: d.workouts.find((x) => x.id === W1).workout_exercises[0].exercise_id, order_index: 1,
+      workout_sets: a.workout_sets.map((st) => ({ ...st, id: crypto.randomUUID(), workout_exercise_id: id, weight: 135 })) };
+    a.superset_group = "ss-maya"; b.superset_group = "ss-maya";
+    w.workout_exercises.push(b);
+  };
+  const { context, page, errors } = await open(browser, { tweak });
+  await page.click('[data-tab="friends"]'); await page.waitForTimeout(600);
+  await page.locator(".feed-card", { hasText: "Maya" }).first().locator(".feed-body").click(); await page.waitForTimeout(500);
+  await page.locator("#list-modal-body [data-swipe-more]").first().click(); await page.waitForTimeout(300);
+  check("a superset row has Add superset as well as Add to workout", (await page.locator('[data-ex-ss="0"]').count()) === 1 && (await page.locator('[data-ex-add="0"]').count()) === 1);
+  await page.screenshot({ path: SCREENS + "/superset-swipe.png" });
+  await page.click('[data-ex-ss="0"]'); await page.waitForTimeout(400);
+  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem("gymsocial_draft_v1")));
+  check("both exercises added, paired as a superset", draft.exercises.length === 2 && !!draft.exercises[0].superset && draft.exercises[0].superset === draft.exercises[1].superset, JSON.stringify(draft.exercises.map((e) => e.superset)));
+  check("says what it added", /Added the superset: Bench Press \+ Back Squat/.test(await page.innerText("#toast")), await page.innerText("#toast"));
   check("no console errors", errors.length === 0, errors.join(" || "));
   await context.close();
 });

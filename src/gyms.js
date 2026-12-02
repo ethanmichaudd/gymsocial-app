@@ -375,6 +375,8 @@ var placesPinKey = null;
 var placesTouched = false;    // you've moved the map yourself since then
 var placesView = null;        // the part of the map above the sheet: { s, w, n, e, center }
 var nearbyBusy = false;
+var nearbyState = "";          // "far" (zoomed out), "slow" (still waiting), "fail", or ""
+var slowTimer = null;
 var nearbyTimer = null;
 
 function placesRows() {
@@ -522,7 +524,15 @@ function renderPlacesList(rows) {
     html += '<div class="sheet-head">' + (q ? "On the map" : "More gyms here") +
       '<span class="sheet-sub">Tap one to add it</span></div>' + more.map(suggestionRowHtml).join("");
   } else if (nearbyBusy) {
-    html += '<div class="sheet-head">More gyms here</div>' + LOADING_NOTE + skeletonHtml("row", 2);
+    html += '<div class="sheet-head">More gyms here</div>' +
+      (nearbyState === "slow" ? '<p class="sheet-note">Still looking. The map\u2019s gym data can take a little while to answer.</p>' : LOADING_NOTE) +
+      skeletonHtml("row", 2);
+  } else if (!q && nearbyState === "fail") {
+    html += '<div class="sheet-head">More gyms here</div>' +
+      '<div class="sheet-note">Couldn\u2019t load gyms around here just now. ' +
+      '<button type="button" class="text-link" id="places-nearby-retry">Try again</button></div>';
+  } else if (!q && nearbyState === "far") {
+    html += '<p class="sheet-note">Zoom in on an area to see real gyms around it, or tap the arrow to find ones near you.</p>';
   }
 
   if (away.length) html += '<div class="sheet-head">Elsewhere</div>' + away.map(placeRowHtml).join("");
@@ -544,6 +554,8 @@ function renderPlacesList(rows) {
       if (hit) openSuggestion(hit.place);
     });
   });
+  var again = el.querySelector("#places-nearby-retry");
+  if (again) again.addEventListener("click", function () { lookAround(true); });
   var card = el.querySelector("#places-near-card");
   if (card) card.addEventListener("click", function () { locateMe(false); });
   el.querySelector("#places-add").addEventListener("click", function () {
@@ -710,17 +722,36 @@ function mapSettled() {
   renderPlacesList();
   drawSuggestionPins();
   clearTimeout(nearbyTimer);
-  nearbyTimer = setTimeout(function () {
-    if (currentTab !== "gyms" || !placesView || !canAskNearby(placesView)) return;
-    var view = placesView;
-    nearbyBusy = true;
-    if (!suggestions().length) renderPlacesList();      // shapes while it looks
-    lookUpNearby(view).then(function (asked) {
-      nearbyBusy = false;
-      if (currentTab !== "gyms") return;
-      if (asked) { renderPlacesList(); drawSuggestionPins(); }
-    }, function () { nearbyBusy = false; });
-  }, 700);
+  nearbyTimer = setTimeout(lookAround, 700);
+}
+
+/* Asks the map's data about gyms in view. It can take a while (the free
+   service is busy), so: shapes, then "still looking", then Try again. */
+function lookAround(force) {
+  if (currentTab !== "gyms" || !placesView) return;
+  var view = placesView;
+  var before = nearbyState;
+  nearbyState = canAskNearby(view) ? "" : "far";
+  if (nearbyState === "far") { if (before !== "far") renderPlacesList(); return; }
+  nearbyBusy = true;
+  if (!suggestions().length) renderPlacesList();      // shapes while it looks
+  clearTimeout(slowTimer);
+  slowTimer = setTimeout(function () {
+    if (nearbyBusy) { nearbyState = "slow"; if (currentTab === "gyms" && !suggestions().length) renderPlacesList(); }
+  }, 6000);
+  lookUpNearby(view, force === true).then(function (result) {
+    nearbyBusy = false;
+    nearbyState = "";
+    clearTimeout(slowTimer);
+    if (currentTab !== "gyms") return;
+    renderPlacesList();
+    if (result === "asked") drawSuggestionPins();
+  }, function () {
+    nearbyBusy = false;
+    nearbyState = "fail";
+    clearTimeout(slowTimer);
+    if (currentTab === "gyms") renderPlacesList();
+  });
 }
 
 var suggestPins = null;

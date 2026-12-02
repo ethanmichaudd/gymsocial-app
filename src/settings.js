@@ -1,5 +1,5 @@
 /**
- * Settings and account: preferences, notifications, sign-in, backup and erase.
+ * Settings and account: preferences, notifications and sign-in.
  */
 
 import {
@@ -8,16 +8,15 @@ import {
 } from "./store.js";
 import {
   activateTab, applyTheme, closeListSheet, currentTab, defaultWeightMode, equipmentList, esc, findUser,
-  isCustomEquipment, migrate, openConfirm, openListSheet, persist, seedState, setState,
+  isCustomEquipment, openConfirm, openListSheet, persist,
   showToast, state, STORAGE_KEY, titleCase, weightModeOf
 } from "./core.js";
-import { renderHome, setCalendarMonth } from "./home.js";
+import { renderHome } from "./home.js";
 import { openTour } from "./tour.js";
 import { openNews } from "./news.js";
 import { liveBlockHtml, wireLive } from "./live.js";
-import { draft, editDraft, renderEditModal, renderLog, resetDraft } from "./log.js";
+import { draft, editDraft, renderEditModal, renderLog } from "./log.js";
 import { openRename, openUsername, renderProfile } from "./profile.js";
-import { setSelectedExerciseId } from "./progress.js";
 
 /* ----------------------------- settings ----------------------------- */
 
@@ -296,16 +295,9 @@ export function renderSettings() {
         '<p class="setting-help">' + modeHelp + '</p>' +
       '</div>' +
 
-      /* Anything that can overwrite or wipe your log lives down here, away
-         from the everyday settings, so it is never a stray tap away. */
+      /* Help: the tour and what's new, apart from the everyday settings. */
       '<div class="settings-data">' +
-        '<button class="settings-row" id="open-data">' +
-          '<span class="settings-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6"/></svg></span>' +
-          '<span class="person-body"><span class="person-name">Data</span>' +
-            '<span class="person-sub">Back up, restore or erase</span></span>' +
-          '<span class="chevron">&rsaquo;</span>' +
-        '</button>' +
-        '<button class="settings-row" id="open-tour" style="margin-top:8px;">' +
+        '<button class="settings-row" id="open-tour">' +
           '<span class="settings-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><circle cx="12" cy="16.6" r=".6" fill="currentColor"/></svg></span>' +
           '<span class="person-body"><span class="person-name">Take the tour</span>' +
             '<span class="person-sub">How to log, add equipment, friends and gyms</span></span>' +
@@ -323,7 +315,6 @@ export function renderSettings() {
   wireAccount(el);
   wireNotify(el);
   wireLive(el);
-  el.querySelector("#open-data").addEventListener("click", openDataSheet);
   el.querySelector("#open-tour").addEventListener("click", openTour);
   el.querySelector("#open-news").addEventListener("click", openNews);
 
@@ -598,31 +589,6 @@ function wireAccount(el) {
   });
 }
 
-function wireEraseButton(el) {
-  var btn = el.querySelector("#reset-demo-btn");
-  if (!btn) return;
-  btn.addEventListener("click", function () {
-    var n = state.workouts.filter(function (w) { return w.userId === state.me.id; }).length;
-    openConfirm({
-      title: "Erase everything?",
-      body: "This deletes " + n + (n === 1 ? " workout" : " workouts") +
-        ", your gyms and your exercises. It cannot be undone -- export a backup first.",
-      confirmLabel: "Erase everything",
-      onConfirm: function () {
-        closeListSheet();
-        setState(seedState());
-        setSelectedExerciseId(null);
-        setCalendarMonth(null);
-        resetDraft();
-        persist();
-        applyTheme();
-        activateTab("home");
-        showToast("Everything erased.");
-      }
-    });
-  });
-}
-
 /* ----------------------------- settings sheet ----------------------------- */
 
 /* The menu button is a toggle: it opens Settings, and pressing it again
@@ -636,101 +602,6 @@ export function openSettings() {
   }
   settingsReturnTo = currentTab;
   activateTab("settings");
-}
-
-/* ----------------------------- backup ----------------------------- */
-
-/* The artifact viewer blocks page-initiated downloads, so a backup is text
-   you copy out and paste back in -- which also happens to be the format
-   that can seed a real database later. */
-/* Backup and erase, in a sheet of their own: everything that can
-   overwrite or wipe your log is behind one deliberate tap. */
-function openDataSheet() {
-  var el = openListSheet("Data",
-      '<div class="setting-block">' +
-        '<label class="field-label">Backup</label>' +
-        '<div class="action-row" style="margin-bottom:0;">' +
-          '<button class="btn btn-ghost" data-backup="export">Export data</button>' +
-          '<button class="btn btn-ghost" data-backup="import">Restore</button>' +
-        '</div>' +
-        '<p class="setting-help">Browser storage isn\'t permanent. Export a copy you can paste back in, or move to a new phone.</p>' +
-      '</div>' +
-      '<div class="setting-block">' +
-        '<label class="field-label">Erase</label>' +
-        '<button class="btn btn-ghost btn-block" id="reset-demo-btn" ' +
-          'style="color:var(--danger);border-color:var(--danger);">Erase all my data</button>' +
-        '<p class="setting-help">Deletes every workout, gym and exercise' + (currentUser() ? ', here and in your account on every device' : ' on this phone') + '. ' +
-          'Export a backup first.</p>' +
-      '</div>');
-  wireEraseButton(el);
-  el.querySelectorAll("[data-backup]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      if (btn.getAttribute("data-backup") === "export") openExportSheet();
-      else openImportSheet();
-    });
-  });
-}
-
-function openExportSheet() {
-  var json = JSON.stringify(state, null, 2);
-  var el = openListSheet("Export your data",
-    '<p class="setting-help" style="margin-top:0;">Copy this and keep it somewhere safe &mdash; a note, an email to yourself, a file. Paste it into Restore to bring it back.</p>' +
-    '<textarea id="export-box" class="backup-box" readonly>' + esc(json) + '</textarea>' +
-    '<button class="btn btn-primary btn-block" id="copy-export">Copy to clipboard</button>' +
-    '<p class="setting-help" id="copy-note">' + (state.workouts.length) +
-      ' workouts &middot; ' + state.gyms.length + ' gyms &middot; ' +
-      Math.round(json.length / 1024) + ' KB</p>');
-
-  el.querySelector("#copy-export").addEventListener("click", function () {
-    var box = document.getElementById("export-box");
-    var done = function () { document.getElementById("copy-note").textContent = "Copied."; };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(json).then(done, function () { box.select(); });
-    } else {
-      box.select();
-      box.setSelectionRange(0, json.length);
-      try { document.execCommand("copy"); done(); } catch (e) { /* user copies manually */ }
-    }
-  });
-}
-
-function openImportSheet() {
-  var el = openListSheet("Restore from backup",
-    '<p class="setting-help" style="margin-top:0;">Paste an exported backup. This replaces everything currently in this browser.</p>' +
-    '<textarea id="import-box" class="backup-box" placeholder="Paste your backup here..."></textarea>' +
-    '<button class="btn btn-primary btn-block" id="do-import">Restore</button>' +
-    '<p class="setting-help" id="import-note"></p>');
-
-  el.querySelector("#do-import").addEventListener("click", function () {
-    var raw = document.getElementById("import-box").value.trim();
-    var note = document.getElementById("import-note");
-    if (!raw) { note.textContent = "Paste a backup first."; return; }
-    var parsed;
-    try { parsed = JSON.parse(raw); }
-    catch (e) { note.textContent = "That isn't valid backup text."; return; }
-    if (!parsed || !Array.isArray(parsed.workouts) || !parsed.me) {
-      note.textContent = "That JSON doesn't look like a GymSocial backup.";
-      return;
-    }
-    openConfirm({
-      title: "Replace everything?",
-      body: "The backup has " + parsed.workouts.length +
-        (parsed.workouts.length === 1 ? " workout" : " workouts") +
-        ". Whatever is in this browser now is overwritten.",
-      confirmLabel: "Restore",
-      onConfirm: function () {
-        setState(migrate(parsed));
-        setSelectedExerciseId(null);
-        setCalendarMonth(null);
-        resetDraft();
-        persist();
-        applyTheme();
-        closeListSheet();
-        activateTab("home");
-        showToast("Restored " + state.workouts.length + " workouts.");
-      }
-    });
-  });
 }
 
 /* ----------------------------- startup -----------------------------
