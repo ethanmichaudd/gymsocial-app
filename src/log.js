@@ -482,6 +482,7 @@ export function renderEditModal() {
   document.getElementById("edit-end").value = editDraft.endTime || "";
   updateDurationReadout("edit", editDraft);
   renderExerciseBlocks(document.getElementById("edit-exercise-blocks"), editDraft, renderEditModal, editingId);
+  renderEditNextUp();
   wirePhotoField("edit-photo",
     function () { return editDraft.photoNew || (editDraft.photoRemoved ? null : editDraft.photo); },
     function (d) {
@@ -1218,7 +1219,7 @@ export function renderLog() {
   document.getElementById("log-end").value = draft.endTime || "";
   updateDurationReadout("log", draft);
   renderExerciseBlocks(document.getElementById("exercise-blocks"), draft, renderLog, null);
-  renderNextUp(cardio);
+  renderNextUp();
   wirePhotoField("log-photo",
     function () { return draft.photoData || null; },
     function (d) { draft.photoData = d; saveDraft(); });
@@ -1227,44 +1228,80 @@ export function renderLog() {
 }
 
 /* ---- Next up ----
-   What you usually do after the exercise you just added, from your own
-   past workouts: after Bench Press you usually do Incline Press. With
-   nothing added yet, what you usually start with. One tap adds it, filled
-   in from last time. Worked out on the phone: instant, works offline. */
-var NEXT_DAYS = 120;
+   What you usually do next, from your own past workouts. Days with the same
+   title come first: on a "Back" day it looks at your other back days, so
+   after Lat Pulldown it suggests the row you usually do next there.
+     1. what followed the last exercise, on days with this title
+     2. failing that, what followed it on any day
+     3. failing that, what else you do on days with this title
+   With nothing added yet: what you usually start with (on this kind of day).
+   One tap adds it, filled in from last time. Worked out on the phone:
+   instant, works offline. Shown on the Log screen and when planning or
+   editing a workout. */
+var NEXT_DAYS = 180;
 
-function nextUpIds(exercises) {
+function titleWords(t) {
+  return exerciseKey(String(t || "").replace(/\b(day|workout|session|am|pm)\b/gi, " ")).split(" ").filter(Boolean);
+}
+/* "Back" and "Back Day" are the same kind of day; so are "Pull" and "Back + Biceps" only if a word is shared. */
+function sameKindOfDay(a, b) {
+  var A = titleWords(a), B = titleWords(b);
+  if (!A.length || !B.length) return false;
+  return A.some(function (w) { return B.indexOf(w) !== -1; });
+}
+
+function nextUpIds(exercises, title, excludeWorkoutId) {
   var since = Date.now() - NEXT_DAYS * 864e5;
-  var mine = myWorkouts().filter(function (w) { return new Date(w.performedAt).getTime() >= since; });
+  var all = myWorkouts().filter(function (w) {
+    return w.id !== excludeWorkoutId && new Date(w.performedAt).getTime() >= since;
+  });
+  var alike = title ? all.filter(function (w) { return sameKindOfDay(w.title, title); }) : [];
   var nameOf = function (id) { var e = findExercise(id); return e ? exerciseKey(e.name) : id; };
   var lift = function (b) { return metricOf(b) !== "cardio" && !retiredExercise(b.exerciseId); };
   var here = {};
   (exercises || []).forEach(function (b) { here[nameOf(b.exerciseId)] = true; });
   var last = (exercises || []).filter(lift).slice(-1)[0];
-  var counts = {}, idFor = {};
-  mine.forEach(function (w) {
-    var list = w.exercises.filter(lift);
-    list.forEach(function (b, i) {
-      var follows = last ? i > 0 && nameOf(list[i - 1].exerciseId) === nameOf(last.exerciseId) : i === 0;
-      if (!follows) return;
-      var k = nameOf(b.exerciseId);
-      if (here[k]) return;
-      counts[k] = (counts[k] || 0) + 1;
-      idFor[k] = b.exerciseId;
+
+  var tally = function (days, test) {
+    var counts = {}, idFor = {};
+    days.forEach(function (w) {
+      var list = w.exercises.filter(lift);
+      list.forEach(function (b, i) {
+        if (!test(list, i)) return;
+        var k = nameOf(b.exerciseId);
+        if (here[k]) return;
+        counts[k] = (counts[k] || 0) + 1;
+        idFor[k] = b.exerciseId;
+      });
     });
-  });
-  return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })
-    .slice(0, 3).map(function (k) { return idFor[k]; })
-    .filter(function (id) { return findExercise(id); });
+    return Object.keys(counts).sort(function (x, y) { return counts[y] - counts[x]; })
+      .map(function (k) { return idFor[k]; });
+  };
+  var after = function (list, i) { return i > 0 && nameOf(list[i - 1].exerciseId) === nameOf(last.exerciseId); };
+  var first = function (list, i) { return i === 0; };
+  var any = function () { return true; };
+
+  var picks = [];
+  var add = function (ids) { ids.forEach(function (id) { if (picks.indexOf(id) === -1) picks.push(id); }); };
+  if (last) {
+    add(tally(alike, after));
+    if (picks.length < 3) add(tally(all, after));
+    if (picks.length < 3) add(tally(alike, any));
+  } else {
+    add(tally(alike.length ? alike : all, first));
+    if (picks.length < 3 && alike.length) add(tally(alike, any));
+  }
+  return picks.slice(0, 3).filter(function (id) { return findExercise(id); });
 }
 
-function renderNextUp(cardio) {
-  var el = document.getElementById("next-up");
+/* Draws the chips into a row: on the Log screen, or in the plan / edit sheet. */
+function renderNextUpInto(el, draftObj, title, excludeWorkoutId, rerender) {
   if (!el) return;
-  var ids = cardio ? [] : nextUpIds(draft.exercises);
+  var cardio = draftObj.kind === "cardio";
+  var ids = cardio ? [] : nextUpIds(draftObj.exercises, title, excludeWorkoutId);
   el.hidden = !ids.length;
   if (!ids.length) { el.innerHTML = ""; return; }
-  el.innerHTML = '<span class="next-up-label">' + (draft.exercises.length ? "Next up" : "Start with") + '</span>' +
+  el.innerHTML = '<span class="next-up-label">' + (draftObj.exercises.length ? "Next up" : "Start with") + '</span>' +
     ids.map(function (id) {
       return '<button type="button" class="next-up-chip" data-next-up="' + esc(id) + '">+ ' + esc(findExercise(id).name) + '</button>';
     }).join("");
@@ -1272,12 +1309,22 @@ function renderNextUp(cardio) {
     b.addEventListener("click", function () {
       var exObj = findExercise(b.getAttribute("data-next-up"));
       if (!exObj) return;
-      draft.exercises.push(blockFromLastTime(exObj, null, null));
+      draftObj.exercises.push(blockFromLastTime(exObj, excludeWorkoutId || null, null));
       persist();
-      renderLog();
+      rerender();
       buzz(8);
     });
   });
+}
+
+function renderNextUp() {
+  renderNextUpInto(document.getElementById("next-up"), draft,
+    document.getElementById("log-title").value || draft.title, null, renderLog);
+}
+
+function renderEditNextUp() {
+  renderNextUpInto(document.getElementById("edit-next-up"), editDraft,
+    document.getElementById("edit-title").value, editingId, renderEditModal);
 }
 
 /* Swipe a superset in any workout and tap "Add superset": all of it joins
@@ -1898,6 +1945,13 @@ export function startLog1() {
 
 export function startLog2() {
   document.getElementById("edit-gym").addEventListener("change", function (e) { editDraft.gymId = e.target.value; });
+  var titleTimer = null;
+  document.getElementById("edit-title").addEventListener("input", function () {
+    clearTimeout(titleTimer); titleTimer = setTimeout(renderEditNextUp, 250);
+  });
+  document.getElementById("log-title").addEventListener("input", function () {
+    clearTimeout(titleTimer); titleTimer = setTimeout(renderNextUp, 250);
+  });
   document.getElementById("edit-date").addEventListener("change", function (e) { editDraft.date = e.target.value; });
   document.getElementById("edit-start").addEventListener("change", function (e) {
     editDraft.startTime = e.target.value; updateDurationReadout("edit", editDraft);

@@ -380,3 +380,47 @@ test("Swipe a superset in a friend's workout: Add superset brings both, still pa
   check("no console errors", errors.length === 0, errors.join(" || "));
   await context.close();
 });
+
+test("Next up follows the kind of day: on a Back plan, your back days come first", async ({ browser }) => {
+  const LP = "eeeeeeee-eeee-4eee-8eee-eeeeeeeee0a1", ROW = "eeeeeeee-eeee-4eee-8eee-eeeeeeeee0a2", FP = "eeeeeeee-eeee-4eee-8eee-eeeeeeeee0a3", LEGP = "eeeeeeee-eeee-4eee-8eee-eeeeeeeee0a4";
+  const tweak = (d) => {
+    d.exercises.push(
+      { id: LP, owner_id: ME, name: "Lat Pulldown", category: "pull", metric: "reps" },
+      { id: ROW, owner_id: ME, name: "Seated Row", category: "pull", metric: "reps" },
+      { id: FP, owner_id: ME, name: "Face Pull", category: "pull", metric: "reps" },
+      { id: LEGP, owner_id: ME, name: "Leg Press", category: "legs", metric: "reps" });
+    const base = d.workouts.find((w) => w.id === W1);
+    let n = 0;
+    const day = (title, order) => {
+      const w = JSON.parse(JSON.stringify(base));
+      n++;
+      w.id = "cccccccc-dddd-4ddd-8ddd-dddddddddd" + String(n).padStart(2, "0"); w.title = title;
+      w.performed_at = new Date(Date.now() - (n + 2) * 86400000).toISOString(); w.ended_at = null;
+      const tmpl = w.workout_exercises[0];
+      w.workout_exercises = order.map((ex, j) => {
+        const id = crypto.randomUUID();
+        return { ...tmpl, id, workout_id: w.id, exercise_id: ex, order_index: j, workout_sets: tmpl.workout_sets.map((st) => ({ ...st, id: crypto.randomUUID(), workout_exercise_id: id })) };
+      });
+      d.workouts.push(w);
+    };
+    // more often overall: Lat Pulldown then Leg Press (on full-body days)...
+    for (let i = 0; i < 4; i++) day("Full Body", [LP, LEGP]);
+    // ...but on back days, Lat Pulldown then Seated Row, then Face Pull
+    day("Back", [LP, ROW, FP]); day("Back Day", [LP, ROW, FP]);
+  };
+  const { context, page, errors } = await open(browser, { tweak });
+  const tomorrow = inDays(1);
+  await tapDay(page, tomorrow);
+  await page.click("#day-plan"); await page.waitForTimeout(400);
+  await page.fill("#edit-title", "Back"); await page.waitForTimeout(400);
+  check("planning a Back day: starts with what your back days start with", /Lat Pulldown/.test(await page.innerText("#edit-next-up")));
+  await page.locator("#edit-next-up .next-up-chip", { hasText: "Lat Pulldown" }).click(); await page.waitForTimeout(300);
+  const chips = await page.locator("#edit-next-up .next-up-chip").allInnerTexts();
+  check("after Lat Pulldown: Seated Row first (your back days), then Leg Press (other days)", chips[0] === "+ Seated Row" && chips.includes("+ Leg Press"), chips.join(" | "));
+  await page.screenshot({ path: SCREENS + "/next-up-plan.png" });
+  await page.fill("#edit-title", ""); await page.waitForTimeout(400);
+  const plain = await page.locator("#edit-next-up .next-up-chip").allInnerTexts();
+  check("no title: what you do most after it anywhere (Leg Press)", plain[0] === "+ Leg Press", plain.join(" | "));
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});
