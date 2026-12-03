@@ -20,8 +20,8 @@
  */
 
 import {
-  calendarDate, defaultUnit, esc, findExercise, formatDuration, metricOf, MONTHS, myWorkouts, openListSheet,
-  sessionVolume, state, summarizeSets
+  calendarDate, closeListSheet, defaultUnit, esc, findExercise, formatDuration, metricOf, MONTHS, myWorkouts, openListSheet,
+  persist, sessionVolume, state, summarizeSets
 } from "./core.js";
 import { estimate1RM, renderGoals, weightText } from "./goals.js";
 import { activityProfile } from "./cardio.js";
@@ -67,7 +67,7 @@ var GROUP_NAMES = { chest: "Chest", back: "Back", legs: "Legs", shoulders: "Shou
 var GROUP_ORDER = ["chest", "back", "legs", "shoulders", "arms", "abs", "cardio", "other"];
 // first match wins: "leg curl" is legs, "leg raise" is abs, "overhead tricep extension" is arms
 var GROUP_RULES = [
-  ["abs", /crunch|plank|sit-?ups?\b|leg raise|knee raise|\babs?\b|ab wheel|rollout|russian twist|hollow|v-?ups?\b|dead ?bug|mountain climber|oblique|wood ?chop|bicycle|flutter|toes to bar|l-sit|pallof|\bcore\b/],
+  ["abs", /crunch|plank|sit[- ]?ups?\b|leg raise|knee raise|\babs?\b|ab wheel|rollout|russian twist|hollow|\bv[- ]?ups?\b|dead ?bug|mountain climber|oblique|wood ?chop|bicycle|flutter|toes to bar|l-sit|pallof|\bcore\b|jackknife|scissor kick|heel tap/],
   ["legs", /squat|deadlift|lunge|leg (press|extension|curl)|hamstring|calf|calves|glute|hip thrust|step-?ups?\b|\brdl\b|romanian|good morning|adductor|abductor/],
   ["shoulders", /lateral raise|front raise|rear delt|face pull|upright row|arnold|shrug/],
   ["arms", /curl|tricep|pushdown|skull|kickback|hammer|preacher/],
@@ -78,10 +78,41 @@ var GROUP_RULES = [
 export function muscleGroup(exObj) {
   if (!exObj) return "other";
   if (exObj.metric === "cardio" || exObj.category === "cardio") return "cardio";
+  // a body part you chose (or one known for sure) wins over guessing from the name
   if (exObj.category === "core") return "abs";
+  if (exObj.category === "misc") return "other";
+  if (PICKABLE.indexOf(exObj.category) !== -1) return exObj.category;
   var n = String(exObj.name || "").toLowerCase();
   for (var i = 0; i < GROUP_RULES.length; i++) if (GROUP_RULES[i][1].test(n)) return GROUP_RULES[i][0];
   return "other";
+}
+
+/* Changing it: "core" is what abs have always been stored as, and "misc" is
+   an Other you chose (plain "other" means "not set, guess from the name"). */
+var PICKABLE = ["chest", "back", "legs", "shoulders", "arms"];
+export var BODY_PARTS = ["chest", "back", "legs", "shoulders", "arms", "abs", "other"];
+export function bodyPartName(g) { return GROUP_NAMES[g] || "Other"; }
+export function setBodyPart(exObj, g) {
+  exObj.category = g === "abs" ? "core" : g === "other" ? "misc" : g;
+}
+
+/* A sheet to pick an exercise's body part. done() runs after it's saved. */
+export function openBodyPartPicker(exObj, done) {
+  if (!exObj || exObj.metric === "cardio") return;
+  var now = muscleGroup(exObj);
+  var el = openListSheet(exObj.name, '<p class="setting-help" style="margin-top:0">Body part. It sorts this exercise on Progress' +
+      ' and, for Abs, sets it up for ab work (reps or a hold, weight only if you add it).</p>' +
+    '<div class="menu-list">' + BODY_PARTS.map(function (g) {
+      return '<button class="menu-row' + (g === now ? " is-current" : "") + '" data-body-part="' + g + '">' + esc(GROUP_NAMES[g]) +
+        (g === now ? ' <span class="menu-check" aria-label="current">&#10003;</span>' : '') + '</button>';
+    }).join("") + '</div>');
+  el.querySelectorAll("[data-body-part]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      setBodyPart(exObj, b.getAttribute("data-body-part"));
+      persist();
+      if (done) done(); else closeListSheet();
+    });
+  });
 }
 
 /* ----------------------------- numbers per session ----------------------------- */
@@ -513,7 +544,9 @@ function openExercise(key, series) {
   var lastLine = summarizeSets(lastP.blk.sets, s.metric, lastP.blk.equipment, s.name);
 
   var html = '<div class="ex-sheet">' +
-    '<div class="ex-sheet-tag">' + esc(GROUP_NAMES[s.group]) + (s.equipment ? ' &middot; ' + esc(s.equipment) : '') + '</div>' +
+    '<div class="ex-sheet-tag">' + (s.group === "cardio" ? esc(GROUP_NAMES[s.group])
+      : '<button type="button" class="ex-part-btn" id="ex-part" aria-label="Body part: ' + esc(GROUP_NAMES[s.group]) + '. Change">' + esc(GROUP_NAMES[s.group]) + ' <span>Change</span></button>') +
+      (s.equipment ? ' &middot; ' + esc(s.equipment) : '') + '</div>' +
     (siblings.length > 1 ? '<div class="segmented ex-equip-switch">' + siblings.map(function (k) {
       return '<button class="seg-btn' + (k === key ? " selected" : "") + '" data-ex-equip="' + esc(k) + '">' + esc(series[k].equipment || "None") + '</button>';
     }).join("") + '</div>' : '') +
@@ -537,6 +570,10 @@ function openExercise(key, series) {
     '<div class="ex-last"><span>Last time &middot; ' + esc(shortDay(lastP.date)) + '</span><strong>' + esc(lastLine || "") + '</strong></div>' +
   '</div>';
   var body = openListSheet(s.name, html);
+  var part = body.querySelector("#ex-part");
+  if (part) part.addEventListener("click", function () {
+    openBodyPartPicker(findExercise(s.exerciseId), function () { var fresh = buildSeries(); renderProgress(); openExercise(key, fresh); });
+  });
   body.querySelectorAll("[data-ex-equip]").forEach(function (b) {
     b.addEventListener("click", function () { openExercise(b.getAttribute("data-ex-equip"), series); });
   });

@@ -24,7 +24,7 @@ import { goalsReachedBy } from "./goals.js";
 import { knownGym, openGymFinder } from "./gyms.js";
 import { openDraftChoice, renderHome } from "./home.js";
 import { renderLogLive, startLive, stopLive, todayInput } from "./live.js";
-import { setSelectedExerciseId } from "./progress.js";
+import { bodyPartName, muscleGroup, openBodyPartPicker, setSelectedExerciseId } from "./progress.js";
 import { maybeAskNotifications, openSettings } from "./settings.js";
 import { addPlans, deletePlan, markPlanDone, openPlan, planById } from "./plans.js";
 
@@ -663,12 +663,17 @@ function openExerciseMenu(draftObj, i, rerender) {
       item("up", "Move up", "", i === 0) +
       item("down", "Move down", "", i === n - 1) +
       item("dup", "Duplicate") +
+      (ex && metricOf(blk) !== "cardio" ? item("part", "Body part: " + esc(bodyPartName(muscleGroup(ex))) + " &rsaquo;") : "") +
       item("remove", "Remove exercise", "is-danger") +
     '</div>' +
     (n > 1 ? '<p class="setting-help">Or hold the &#8801; handle and drag it.</p>' : ''));
   el.querySelectorAll("[data-menu]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var act = btn.getAttribute("data-menu");
+      if (act === "part") {
+        openBodyPartPicker(ex, function () { closeListSheet(); rerender(); });
+        return;
+      }
       if (act === "up") moveBlock(draftObj, i, i - 1);
       else if (act === "down") moveBlock(draftObj, i, i + 1);
       else if (act === "dup") {
@@ -713,14 +718,20 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
     var onEquip = usesEquipment(metric) && blk.equipment ? blk.equipment : undefined;
     var last = lastSessionFor(blk.exerciseId, excludeWorkoutId, onEquip);
     var everLogged = onEquip !== undefined && !last && lastSessionFor(blk.exerciseId, excludeWorkoutId);
+    var abCard = metric !== "distance" && muscleGroup(exObj) === "abs";
     var lastLine = last
-      ? '<div class="last-time">Last time' + (onEquip ? " on " + esc(onEquip) : "") + ' <strong>' +
+      ? '<div class="last-time">Last time' + (onEquip && !(abCard && onEquip === "Bodyweight") ? " on " + esc(onEquip) : "") + ' <strong>' +
           esc(summarizeSets(last.block.sets, metricOf(last.block), last.block.equipment, exObj && exObj.name)) +
           '</strong> &middot; ' + shortDate(last.workout.performedAt) + '</div>'
       : '<div class="last-time is-new">' + (everLogged ? "First time on " + esc(onEquip) : "First time logging this") + '</div>';
 
     var dur = usesDuration(metric);
-    var noWt = dropsWeight(blk, metric);
+    /* An ab exercise is set up for ab work: Reps or Hold, a hold in minutes
+       and seconds, and weight only once you add some (a plate, a cable). */
+    var ab = metric !== "distance" && muscleGroup(exObj) === "abs";
+    var abWeighted = ab && (blk.showWeight || blk.sets.some(function (st) { return st.weight != null; }) ||
+      (blk.equipment && blk.equipment !== "Bodyweight"));
+    var noWt = dropsWeight(blk, metric) || (ab && !abWeighted);
     var rows = blk.sets.map(function (s, si) {
       var pf = s.prefill ? " is-prefill" : "";
       var v2 = metric === "distance"
@@ -729,9 +740,10 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
       var firstCell;
       if (dur) {
         var p = splitDuration(s.seconds);
+        if (ab && s.seconds != null) { p = { h: "", m: Math.floor(s.seconds / 60) || "", s: s.seconds % 60 || (s.seconds >= 60 ? "00" : "") }; }
         firstCell =
-          '<span class="dur-group">' +
-            '<input type="number" inputmode="numeric" class="dur-h' + pf + '" placeholder="h" value="' + esc(p.h) + '">' +
+          '<span class="dur-group' + (ab ? " is-ms" : "") + '">' +
+            (ab ? '' : '<input type="number" inputmode="numeric" class="dur-h' + pf + '" placeholder="h" value="' + esc(p.h) + '">') +
             '<input type="number" inputmode="numeric" class="dur-m' + pf + '" placeholder="m" value="' + esc(p.m) + '">' +
             '<input type="number" inputmode="numeric" class="dur-s' + pf + '" placeholder="s" value="' + esc(p.s) + '">' +
           '</span>';
@@ -739,7 +751,7 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
         firstCell = '<input type="number" inputmode="numeric" placeholder="Reps" class="set-v1' + pf + '" value="' +
           esc(s.reps == null ? "" : s.reps) + '">';
       }
-      var col2 = metric === "distance" ? cfg.col2 : weightLabel(blk);
+      var col2 = metric === "distance" ? cfg.col2 : ab && (!blk.equipment || blk.equipment === "Bodyweight") ? "Added" : weightLabel(blk);
       var weightCells = noWt ? "" :
         '<input type="number" inputmode="decimal" placeholder="' + esc(col2) + '" class="set-v2' + pf + '"' +
           (metric === "distance" ? '' : ' data-bump-ok="1"') + ' value="' + esc(v2) + '">' +
@@ -784,12 +796,22 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
           '<button type="button" class="ex-menu-btn" data-ex-menu="' + i + '" aria-label="More for this exercise">' + MORE_SVG + '</button></div>' +
         lastLine +
         '<div class="metric-switch">' +
-          ["reps", "time", "distance"].map(function (m) {
+          (ab ? ["reps", "time"] : ["reps", "time", "distance"]).map(function (m) {
             return '<button class="metric-btn' + (metric === m ? " selected" : "") +
-              '" data-metric="' + i + ':' + m + '">' + METRICS[m].label + '</button>';
+              '" data-metric="' + i + ':' + m + '">' + (ab && m === "time" ? "Hold" : METRICS[m].label) + '</button>';
           }).join("") +
         '</div>' +
-        (usesEquipment(metric)
+        // abs: the weight's own small choice, once there's weight
+        (ab ? (abWeighted
+            ? '<div class="equip-scroll ab-equip">' +
+                ["Bodyweight", "Cable", "Machine"].concat(blk.equipment && ["Bodyweight", "Cable", "Machine"].indexOf(blk.equipment) === -1 ? [blk.equipment] : [])
+                  .map(function (eq) {
+                    return '<button class="equip-btn' + ((blk.equipment || "Bodyweight") === eq ? " selected" : "") +
+                      '" data-equip="' + i + ':' + esc(eq) + '">' + esc(eq === "Bodyweight" ? "Plate or dumbbell" : eq) + '</button>';
+                  }).join("") +
+              '</div>'
+            : "")
+        : usesEquipment(metric)
           ? '<div class="equip-scroll">' +
               equipmentList().map(function (eq) {
                 return '<button class="equip-btn' + (blk.equipment === eq ? " selected" : "") +
@@ -800,18 +822,22 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
           : "") +
         '<div class="set-head' + (dur ? " has-duration" : "") + (noWt ? " no-weight" : "") + '"><span></span>' +
           (dur
-            ? '<span class="dur-head"><span>Hr</span><span>Min</span><span>Sec</span></span>'
+            ? (ab ? '<span class="dur-head is-ms"><span>Min</span><span>Sec</span></span>'
+                  : '<span class="dur-head"><span>Hr</span><span>Min</span><span>Sec</span></span>')
             : '<span>' + cfg.col1 + '</span>') +
           (noWt ? '<span></span>'
-                : '<span>' + esc(metric === "distance" ? cfg.col2 : weightLabel(blk)) +
+                : '<span>' + esc(metric === "distance" ? cfg.col2 : ab && (!blk.equipment || blk.equipment === "Bodyweight") ? "+ Weight" : weightLabel(blk)) +
                   '</span><span></span><span></span>') +
         '</div>' +
         rows +
         '<div class="block-foot">' +
           '<span class="foot-links">' +
             '<button class="add-set-link" data-add-set="' + i + '">+ Add set</button>' +
-            (metric === "reps" && !noWt
+            (metric === "reps" && !noWt && !ab
               ? '<button class="add-set-link" data-add-drop="' + i + '">+ Drop set</button>' : "") +
+            (ab ? (abWeighted
+              ? '<button class="add-set-link is-quiet" data-ab-weight="' + i + ':off">No weight</button>'
+              : '<button class="add-set-link" data-ab-weight="' + i + ':on">+ Add weight</button>') : "") +
           '</span>' +
           ssBtn +
         '</div>' +
@@ -882,6 +908,20 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
       var at = btn.getAttribute("data-drop-off").split(":");
       var st = draftObj.exercises[Number(at[0])].sets[Number(at[1])];
       if (st) delete st.drop;
+      rerender();
+    });
+  });
+  // abs: weight only when you want it
+  containerEl.querySelectorAll("[data-ab-weight]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var at = btn.getAttribute("data-ab-weight").split(":");
+      var blk = draftObj.exercises[Number(at[0])];
+      if (at[1] === "on") { blk.showWeight = true; if (!blk.equipment) blk.equipment = "Bodyweight"; }
+      else {
+        blk.showWeight = false;
+        blk.equipment = "Bodyweight";
+        blk.sets.forEach(function (st) { st.weight = null; });
+      }
       rerender();
     });
   });
@@ -1063,12 +1103,19 @@ function renderExerciseBlocks(containerEl, draftObj, rerender, excludeWorkoutId)
 
     if (usesDuration(metric)) {
       var hEl = row.querySelector(".dur-h"), mEl = row.querySelector(".dur-m"), sEl = row.querySelector(".dur-s");
-      var readDur = function () { setObj.seconds = joinDuration(hEl.value, mEl.value, sEl.value); };
-      [hEl, mEl, sEl].forEach(function (input) {
+      // an ab hold has no hours box: minutes and seconds only
+      var readDur = function () { setObj.seconds = joinDuration(hEl ? hEl.value : 0, mEl.value, sEl.value); };
+      [hEl, mEl, sEl].filter(Boolean).forEach(function (input) {
         input.addEventListener("input", readDur);
         // 90 in the seconds box becomes 1m 30s when you leave it
         input.addEventListener("change", function () {
           readDur();
+          if (!hEl) {
+            var t = setObj.seconds;
+            mEl.value = t == null ? "" : Math.floor(t / 60) || "";
+            sEl.value = t == null ? "" : (t % 60 < 10 && t >= 60 ? "0" : "") + (t % 60 || (t >= 60 ? "0" : ""));
+            return;
+          }
           var p = splitDuration(setObj.seconds);
           hEl.value = p.h; mEl.value = p.m; sEl.value = p.s;
         });

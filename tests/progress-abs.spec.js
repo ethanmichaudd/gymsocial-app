@@ -75,10 +75,10 @@ for (const theme of ["light", "dark"]) {
       curls.some((t) => /^Bicep Curl Machine 3 sessions .* 80 lb ▲ 10 lb$/.test(t)), curls.join(" | "));
     await page.click('#progress-body .ex-row:has-text("Machine")'); await page.waitForTimeout(400);
     let cs = flat(await page.innerText("#list-modal-body"));
-    check(T + "the machine curl's sheet: its own numbers only, and a switch to the dumbbell one", /^ARMS · MACHINE (Machine|Dumbbell) (Machine|Dumbbell) 80 lb Best/.test(cs) && !/37\.5/.test(cs), cs.slice(0, 200));
+    check(T + "the machine curl's sheet: its own numbers only, and a switch to the dumbbell one", /^ARMS CHANGE · MACHINE (Machine|Dumbbell) (Machine|Dumbbell) 80 lb Best/.test(cs) && !/37\.5/.test(cs), cs.slice(0, 200));
     await page.click('[data-ex-equip*="Dumbbell"]'); await page.waitForTimeout(300);
     cs = flat(await page.innerText("#list-modal-body"));
-    check(T + "switch: the dumbbell curls", /^ARMS · DUMBBELL .* 37\.5 lb Best/.test(cs), cs.slice(0, 200));
+    check(T + "switch: the dumbbell curls", /^ARMS CHANGE · DUMBBELL .* 37\.5 lb Best/.test(cs), cs.slice(0, 200));
     await page.click("#list-modal-close"); await page.waitForTimeout(300);
     await page.fill("#progress-search", "");
     check(T + "no page errors", errors.length === 0, errors.join(" | "));
@@ -93,7 +93,7 @@ for (const theme of ["light", "dark"]) {
     await page.click("#progress-body [data-open-ex]"); await page.waitForTimeout(500);
     let t = await sheet(page);
     // bench went 155 -> 210 by 5s, one bad week (-10)
-    check(T + "Best, estimated 1RM, sessions, and the change", /^CHEST · BARBELL 210 lb Best .* 245 lb Est\. 1RM best set 12 Sessions since .*▲ \d+ lb in the last 3 months/.test(t), t);
+    check(T + "Best, estimated 1RM, sessions, and the change", /^CHEST CHANGE · BARBELL 210 lb Best .* 245 lb Est\. 1RM best set 12 Sessions since .*▲ \d+ lb in the last 3 months/.test(t), t);
     check(T + "chart, top set by default, readout on the latest session", (await page.locator("#ex-chart").count()) === 1 &&
       /^210 lb × 5 .*Push Day$/.test(flat(await page.innerText("#ex-readout"))), await page.innerText("#ex-readout"));
     await drag(page, "#ex-chart", 0.9, 0.02);
@@ -181,5 +181,75 @@ test("Abs: + Add Abs, pick a few, they come in as a circuit with last time's num
   await page.click('#log-kind [data-kind="cardio"]'); await page.waitForTimeout(300);
   check("Cardio: no + Add Abs", !(await page.locator("#add-abs-btn").isVisible()));
   check("no page errors", errors.length === 0, errors.join(" | "));
+  await context.close();
+});
+
+test("Abs: the card is set up for ab work; body parts can be changed", async ({ browser }) => {
+  const { context, page, errors } = await open(browser);
+  await page.click('[data-tab="log"]'); await page.waitForTimeout(400);
+  await page.click("#add-abs-btn"); await page.waitForTimeout(300);
+  await page.click('.ab-pick:has(.ab-pick-name:text-is("Plank"))');
+  await page.click('.ab-pick:has(.ab-pick-name:text-is("Crunch"))');
+  await page.click("#ab-circuit"); await page.click("#ab-go"); await page.waitForTimeout(400);
+  const plank = page.locator(".exercise-block").nth(0), crunch = page.locator(".exercise-block").nth(1);
+  check("Plank: Reps or Hold, nothing about distance", (await plank.locator(".metric-btn").allInnerTexts()).join(",") === "Reps,Hold" &&
+    (await plank.locator(".metric-btn.selected").innerText()) === "Hold");
+  check("a hold is minutes and seconds, no hours box", (await plank.locator(".dur-h").count()) === 0 && (await plank.locator(".dur-m").count()) >= 1 &&
+    /Min\s*Sec/i.test(await plank.locator(".set-head").innerText()));
+  check("last time's 1:40 reads as 1 and 40", (await plank.locator(".dur-m").first().inputValue()) === "1" && (await plank.locator(".dur-s").first().inputValue()) === "40");
+  check("no weight unless you add it: no column, no equipment list", (await plank.locator(".set-v2").count()) === 0 && (await plank.locator(".equip-btn").count()) === 0 &&
+    (await plank.locator("[data-ab-weight]").innerText()) === "+ Add weight");
+  check("no drop sets on abs", (await plank.locator("[data-add-drop]").count()) === 0);
+  await plank.locator("[data-ab-weight]").click(); await page.waitForTimeout(200);
+  check("+ Add weight: an Added weight box, and plate, cable or machine", (await plank.locator(".set-v2").count()) >= 1 &&
+    /\+ Weight/i.test(await plank.locator(".set-head").innerText()) &&
+    (await plank.locator(".equip-btn").allInnerTexts()).join(",") === "Plate or dumbbell,Cable,Machine");
+  await plank.locator(".set-v2").first().fill("25"); await page.waitForTimeout(100);
+  // a hold typed as seconds tidies into minutes
+  await plank.locator(".dur-m").first().fill(""); await plank.locator(".dur-s").first().fill("90"); await plank.locator(".dur-s").first().blur(); await page.waitForTimeout(100);
+  check("90 seconds becomes 1:30", (await plank.locator(".dur-m").first().inputValue()) === "1" && (await plank.locator(".dur-s").first().inputValue()) === "30");
+  check("a crunch done on the cable shows its weight and Cable", (await crunch.locator(".set-v2").count()) >= 1 &&
+    (await crunch.locator(".equip-btn.selected").innerText()) === "Cable");
+  await page.screenshot({ path: `${SCREENS}/abs-card.png` });
+  await plank.locator("[data-ab-weight]").click(); await page.waitForTimeout(200);
+  check("No weight: back to just the hold", (await plank.locator(".set-v2").count()) === 0);
+
+  // a new exercise starts as Other; the ⋯ menu makes it an ab exercise
+  await page.click("#add-exercise-btn"); await page.waitForTimeout(300);
+  await page.fill("#exercise-search", "Sky Reach"); await page.waitForTimeout(250);
+  await page.click("[data-create-ex]"); await page.waitForTimeout(300);
+  const sky = page.locator(".exercise-block").last();
+  check("Sky Reach: an ordinary card to start", (await sky.locator(".metric-btn").count()) === 3);
+  await sky.locator("[data-ex-menu]").click(); await page.waitForTimeout(300);
+  check("⋯ says its body part", /Body part: Other/.test(await page.innerText("#list-modal-body")));
+  await page.click('[data-menu="part"]'); await page.waitForTimeout(300);
+  check("the picker marks the current one", (await page.locator(".menu-row.is-current").innerText()).startsWith("Other"));
+  await page.click('[data-body-part="abs"]'); await page.waitForTimeout(400);
+  check("now Abs: the card turns into an ab card", (await sky.locator(".metric-btn").allInnerTexts()).join(",") === "Reps,Hold");
+  const st = await page.evaluate(() => JSON.parse(localStorage.getItem("gymsocial_v1")));
+  check("saved on the exercise", st.exercises.some((e) => e.name === "Sky Reach" && e.category === "core"));
+
+  // and from Progress: an exercise's sheet changes it too
+  await page.click('[data-tab="profile"]'); await page.waitForTimeout(300); await page.click("#profile-progress"); await page.waitForTimeout(400);
+  await page.fill("#progress-search", "lat"); await page.click("#progress-body [data-open-ex]"); await page.waitForTimeout(400);
+  check("the sheet says Back, with Change", /^BACK CHANGE/i.test(flat(await page.innerText(".ex-sheet-tag"))), await page.innerText(".ex-sheet-tag"));
+  await page.click("#ex-part"); await page.waitForTimeout(300);
+  await page.click('[data-body-part="shoulders"]'); await page.waitForTimeout(400);
+  check("back on its sheet, now Shoulders", (await page.innerText("#list-modal-title")) === "Lat Pulldown" && /^SHOULDERS/.test(flat(await page.innerText(".ex-sheet-tag"))));
+  await page.click("#list-modal-close"); await page.waitForTimeout(300);
+  await page.fill("#progress-search", "");
+  await page.click('[data-group="shoulders"]'); await page.waitForTimeout(200);
+  check("Progress files it under Shoulders", (await page.locator("#progress-body .ex-row strong").allInnerTexts()).includes("Lat Pulldown"));
+  check("no page errors", errors.length === 0, errors.join(" | "));
+  await context.close();
+});
+
+test("Abs: names with a space count too (V Ups, Sit ups)", async ({ browser }) => {
+  const { context, page } = await open(browser, { history: false });
+  const groups = await page.evaluate(async () => {
+    const m = await import("/src/progress.js");
+    return ["V Ups", "V-Up", "Sit ups", "Jackknife", "Leg Curl", "Leg Raise"].map((n) => m.muscleGroup({ name: n, category: "other", metric: "reps" }));
+  });
+  check("V Ups, V-Up, Sit ups, Jackknife are abs; leg curl is legs; leg raise is abs", groups.join(",") === "abs,abs,abs,abs,legs,abs", groups.join(","));
   await context.close();
 });
