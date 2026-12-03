@@ -98,6 +98,7 @@ const SCHEMA = {
         required: ["date", "title", "exercises"],
       },
     },
+    title: { type: "STRING", nullable: true, description: "kind log only: the workout's name, short, like Arm Day, Push Day or Easy Run" },
     exercises: { type: "ARRAY", items: EXERCISE, description: "kind log only" },
     remember: {
       type: "ARRAY", items: { type: "STRING" },
@@ -112,9 +113,11 @@ Decide what the user wants:
 - They describe a workout they did or are doing ("3x8 bench at 185, then a 2 mile run") -> kind "log": turn exactly what they said into exercises. Never add anything they didn't say. Unknown numbers stay null.
   Every exercise they name stays its own exercise, in their order. Use a name from their list only when it is the same exercise said differently ("bench" is Bench Press, "db press" is Dumbbell Press). Never swap in a similar one: hammer curls are not Bicep Curl, preacher curls are not Bicep Curl, skull crushers and overhead extensions are not Tricep Pushdown. Put their own words for it in "said".
   Equipment comes from what they said (dumbbell, barbell, cable, machine) or is obvious from the exercise (pushdowns are on a cable, preacher curl machine is Machine); otherwise null.
+  Name the workout in "title": the name they gave ("call it Push Day", "log my arm day"), else a short one from what they did, the way they name theirs in recent (Arm Day, Back Day, Leg Day, Upper Body, Easy Run, Long Run).
 - They ask for a plan, a routine, a program, or what to do on some day(s) -> kind "plans": one entry per training day, dated between today and 28 days from today, never in the past, at most 24. Respect their weekly goal and how often they train, unless they're training for a race or event (then train for that). Leave rest days out.
 - Anything else -> kind "answer": at most 60 words.
 Plans:
+- Every plan has a short title like the user's own workout names in recent (Back Day, Leg Day, Long Run). If they ask to rename a plan, send it back whole with the new title and "replaces" set to the old one.
 - Use the user's own exercise and activity names, spelled exactly, whenever one fits. Only invent a new exercise when nothing in their list fits.
 - Equipment must be one of the user's equipment names, or null.
 - Weights come from their history: the same as last time, or at most about 5% more, rounded to 2.5 (lb) or 1.25 (kg). With no history, give reps and leave weight null.

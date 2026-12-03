@@ -17,42 +17,40 @@ import { openPal, sparkImg } from "./pal.js";
 import { openSettings } from "./settings.js";
 
 var UPDATE = {
-  key: "gymsocial_news_v10_spark",
+  key: "gymsocial_news_v11_progress",
   title: "What’s new",
-  lead: "Meet Spark, plan workouts ahead, and set up your equipment your way.",
+  lead: "A new Progress page, abs on the Log screen, and a Spark that follows the conversation.",
   items: [
     {
-      art: function () { return sparkImg("news"); },
-      title: "Meet Spark, your workout pal",
+      art: function () {
+        return '<span class="news-bars" aria-hidden="true"><i style="height:40%"></i><i style="height:65%"></i><i style="height:55%"></i><i style="height:90%"></i></span>';
+      },
+      title: "See your progress at a glance",
       lines: [
-        "Tap Spark at the top of Home or Log.",
-        "Say what you did, like <b>“3x8 bench at 185, then a 2 mile run”</b>, and Spark fills in your log for you to check and save.",
-        "Or ask <b>“Plan my week”</b> and it plans workouts from what you’ve lifted before."
+        "Profile, then <b>Progress and goals</b>: workouts, weight lifted and new PRs for the last month, 3 months, year or all time.",
+        "Every exercise you train is listed with its trend. Tap one, then <b>drag along its chart</b> to see any session."
+      ],
+      action: "See my progress", go: "progress"
+    },
+    {
+      art: function () {
+        return '<span class="news-chips" aria-hidden="true"><b>Plank</b><span>Hold</span></span>';
+      },
+      title: "Abs, built in",
+      lines: [
+        "On the Log screen, tap <b>+ Add Abs</b> and pick what you’re doing. Each comes in with last time’s numbers, as a circuit.",
+        "Progress keeps them together under <b>Abs</b>."
+      ],
+      action: "Add abs", go: "abs"
+    },
+    {
+      art: function () { return sparkImg("news"); },
+      title: "Spark follows the chat",
+      lines: [
+        "Change a plan in your own words, like <b>“add abs after the back day”</b>, and Spark updates that day instead of starting over.",
+        "It names your workouts too, and can plan a 4-week block toward a race."
       ],
       action: "Try Spark", go: "pal"
-    },
-    {
-      art: function () {
-        return '<span class="news-cal" aria-hidden="true"><i></i><i class="is-plan"></i><i></i><i class="is-plan"></i></span>';
-      },
-      title: "Planned workouts on your calendar",
-      lines: [
-        "A plan shows as a dashed ring on its day. Tap a day ahead and <b>Plan a workout</b>, or let Spark plan them.",
-        "Tap the ring to see it, change it or move it. <b>Start</b> fills in your log when you’re ready.",
-        "A plan never gets in the way: log anything you like instead, any day."
-      ],
-      action: "See my calendar", go: "home"
-    },
-    {
-      art: function () {
-        return '<span class="news-chips" aria-hidden="true"><b>Dumbbell</b><span>Per hand</span></span>';
-      },
-      title: "Your equipment, your way",
-      lines: [
-        "In Settings, tap any equipment to rename it, hide it or delete it.",
-        "Set how its weight counts: <b>per hand</b> (two 50s are 100 lb), <b>per side</b>, or the <b>total</b>."
-      ],
-      action: "Open Settings", go: "settings"
     }
   ]
 };
@@ -129,6 +127,8 @@ export function openNews() {
       setTimeout(function () {
         if (go === "pal") { activateTab("home"); openPal(); }
         else if (go === "settings") openSettings();
+        else if (go === "progress") activateTab("progress");
+        else if (go === "abs") { activateTab("log"); var b = document.getElementById("add-abs-btn"); if (b && !b.hidden) b.click(); }
         else activateTab("home");
       }, 320);
     });

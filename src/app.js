@@ -16,6 +16,7 @@ import {
   startCore4, state
 } from "./core.js";
 import { migrateCardio, startCardio } from "./cardio.js";
+import { startAbs } from "./abs.js";
 import { openWorkoutDetail, processPendingAdd, renderFriends, setAuthResolved, startFeed } from "./feed.js";
 import { startGestures } from "./gestures.js";
 import { startTour } from "./tour.js";
@@ -46,6 +47,7 @@ startSettings3();
 startCore3();
 startLog2();
 startCardio();
+startAbs();
 startLog3();
 startGyms();
 startProfile();

@@ -1139,7 +1139,7 @@ function prefillSet(exerciseId, excludeWorkoutId, equipment) {
   };
 }
 
-function blockFromLastTime(exObj, excludeWorkoutId, equipment) {
+export function blockFromLastTime(exObj, excludeWorkoutId, equipment) {
   var last = lastSessionFor(exObj.id, excludeWorkoutId);
   var metric = last ? metricOf(last.block) : (exObj.metric || "reps");
   var equip = equipment || (last && last.block.equipment) || exObj.equipment ||
@@ -1208,6 +1208,7 @@ export function renderLog() {
   });
   document.getElementById("add-exercise-btn").hidden = cardio;
   document.getElementById("add-cardio-btn").hidden = cardio;
+  document.getElementById("add-abs-btn").hidden = cardio;
   document.getElementById("log-title").placeholder = cardio ? "e.g. Morning Run" : "e.g. Push Day";
   document.getElementById("reuse-btn").hidden =
     cardio || !myWorkouts().length || !!(draft.exercises && draft.exercises.length);
@@ -1699,6 +1700,8 @@ export function fillDraftWith(blocks, title) {
     // a run you'd started stays, as a finisher inside the lift
     if (draft.kind === "cardio") { draft.kind = "lift"; draft.stash = null; }
     draft.exercises = draft.exercises.concat(blocks);
+    // a name only if yours doesn't have one yet
+    if (title && !String(draft.title || "").trim()) { draft.title = title; document.getElementById("log-title").value = title; }
   }
   persist();
   saveDraft();

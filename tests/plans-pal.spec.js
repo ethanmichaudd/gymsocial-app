@@ -554,3 +554,40 @@ test("Spark: a real back-and-forth, then a 4-week marathon block", async ({ brow
   check("no console errors", errors.length === 0, errors.join(" || "));
   await context.close();
 });
+
+test("Spark names workouts: a log gets a title, a plan can be renamed", async ({ browser }) => {
+  const d1 = ymd(inDays(1));
+  const curls = [{ name: "Bicep Curl", said: "curls", cardio: false, equipment: "Dumbbell", sets: [{ reps: 10, weight: 30 }, { reps: 10, weight: 30 }] }];
+  const replies = [
+    { kind: "log", title: "Arm Day", message: "Logged your arm day.", exercises: curls },
+    { kind: "log", title: "Arm Day", message: "Added the curls.", exercises: curls },
+    { kind: "plans", message: "Here's tomorrow.", plans: [{ date: d1, title: "Back Day", exercises: [{ name: "Back Squat", cardio: false, sets: [{ reps: 5, weight: 225 }] }] }] },
+    { kind: "plans", message: "Renamed it.", plans: [{ date: d1, title: "Pull Day", replaces: "Back Day", exercises: [{ name: "Back Squat", cardio: false, sets: [{ reps: 5, weight: 225 }] }] }] },
+  ];
+  let n = 0;
+  const { context, page, errors } = await open(browser, { reply: () => replies[n++] });
+  const say = async (t) => { await page.fill("#pal-input", t); await page.click("#pal-send"); await page.waitForTimeout(900); };
+  await page.click('[data-tab="log"]'); await page.waitForTimeout(300);
+  await page.click("#log-pal"); await page.waitForTimeout(300);
+  await say("2x10 curls with 30s, call it arm day");
+  check("the log card shows the name", /Arm Day/.test(await page.locator(".pal-extra").last().innerText()));
+  await page.click("[data-pal-log]"); await page.waitForTimeout(500);
+  check("Put it in my log: the workout is named", (await page.inputValue("#log-title")) === "Arm Day");
+
+  // your own name stays when you already typed one
+  await page.fill("#log-title", "Guns"); await page.dispatchEvent("#log-title", "input");
+  await page.click("#log-pal"); await page.waitForTimeout(300);
+  await say("add 2x10 curls");
+  await page.locator("[data-pal-log]").last().click(); await page.waitForTimeout(500);
+  check("a name you typed isn't replaced", (await page.inputValue("#log-title")) === "Guns");
+
+  await page.click("#log-pal"); await page.waitForTimeout(300);
+  await say("Plan a back day tomorrow");
+  await page.locator("[data-pal-add]").last().click(); await page.waitForTimeout(300);
+  await say("Call it Pull Day instead");
+  await page.locator("[data-pal-add]").last().click(); await page.waitForTimeout(300);
+  const st = await state(page);
+  check("renamed: one plan, now Pull Day", st.settings.plans.length === 1 && st.settings.plans[0].title === "Pull Day", JSON.stringify(st.settings.plans.map((p) => p.title)));
+  check("no console errors", errors.length === 0, errors.join(" || "));
+  await context.close();
+});

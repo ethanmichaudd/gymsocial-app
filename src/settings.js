@@ -3,8 +3,8 @@
  */
 
 import {
-  cloudEnabled, currentUser, disablePush, enablePush, pushEnabled, pushPermission, pushSupport,
-  signIn, signOut, signUp, syncNow, syncStatus, USERNAME_RULE
+  cloudEnabled, currentUser, deleteAccount, deleteAccountPreview, disablePush, enablePush, pushEnabled, pushPermission,
+  pushSupport, signIn, signOut, signUp, syncNow, syncStatus, USERNAME_RULE
 } from "./store.js";
 import {
   activateTab, applyTheme, closeListSheet, currentTab, defaultWeightMode, equipmentList, esc, findUser,
@@ -500,6 +500,7 @@ function accountBlockHtml() {
         '<button class="btn btn-ghost" id="sync-now-btn">Sync now</button>' +
         '<button class="btn btn-ghost" id="sign-out-btn">Sign out</button>' +
       '</div>' +
+      '<button class="btn-danger-text account-delete" id="delete-account-btn">Delete account</button>' +
     '</div>';
   }
   return '<div class="setting-block">' +
@@ -554,7 +555,65 @@ function closeAuth() {
   document.getElementById("auth-password").value = "";
 }
 
+/* Delete account: says what goes, asks for the password, then it's gone.
+   The App Store requires it for any app with accounts. */
+function openDeleteAccount() {
+  var handle = "@" + (state.me.handle || "you");
+  var el = openListSheet("Delete account", '<div class="delete-account" id="del-body">' + skeletonLine() + '</div>');
+  var body = el.querySelector("#del-body");
+  deleteAccountPreview().then(function (info) {
+    if (!document.body.contains(body)) return;
+    var n = Number(info && info.workouts) || 0;
+    body.innerHTML =
+      '<p class="delete-lead">This deletes <b>' + esc(handle) + '</b> and everything in it, for good:</p>' +
+      '<ul class="delete-list">' +
+        '<li>' + n + (n === 1 ? ' workout, with its sets and photo' : ' workouts, with their sets and photos') + '</li>' +
+        '<li>Your comments, reactions and tags</li>' +
+        '<li>Your friends and friend requests</li>' +
+        '<li>Your settings, plans and what Spark remembers</li>' +
+      '</ul>' +
+      '<p class="setting-help">Gyms you added to the map stay for everyone else, without your name. ' +
+        'Friends who copied one of your exercises keep their workouts. This can\u2019t be undone.</p>' +
+      '<label class="field-label" for="del-password">Enter your password to confirm</label>' +
+      '<input type="password" id="del-password" autocomplete="current-password" placeholder="Password">' +
+      '<p class="setting-help delete-note" id="del-note" role="alert"></p>' +
+      '<button class="btn btn-danger btn-block" id="del-go">Delete my account</button>' +
+      '<button class="btn btn-ghost btn-block" id="del-cancel">Keep my account</button>';
+    var pw = body.querySelector("#del-password");
+    var go = body.querySelector("#del-go");
+    var note = body.querySelector("#del-note");
+    body.querySelector("#del-cancel").addEventListener("click", closeListSheet);
+    var run = function () {
+      if (!pw.value) { note.textContent = "Enter your password."; pw.focus(); return; }
+      go.disabled = true;
+      go.textContent = "Deleting\u2026";
+      note.textContent = "";
+      deleteAccount(pw.value, STORAGE_KEY).catch(function (err) {
+        go.disabled = false;
+        go.textContent = "Delete my account";
+        note.textContent = err.message || "Couldn\u2019t delete your account. Try again.";
+        if (err.code === "password") { pw.value = ""; pw.focus(); }
+      });
+    };
+    go.addEventListener("click", run);
+    pw.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); run(); } });
+  }, function (err) {
+    if (!document.body.contains(body)) return;
+    body.innerHTML = '<p class="delete-lead">' + esc(err.code === "missing"
+      ? "Deleting your account isn\u2019t available just yet. Try again soon."
+      : err.message || "Couldn\u2019t reach your account. Try again.") + '</p>' +
+      '<button class="btn btn-ghost btn-block" id="del-cancel">Close</button>';
+    body.querySelector("#del-cancel").addEventListener("click", closeListSheet);
+  });
+}
+
+function skeletonLine() {
+  return '<p class="setting-help">Checking your account\u2026</p>';
+}
+
 function wireAccount(el) {
+  var delBtn = el.querySelector("#delete-account-btn");
+  if (delBtn) delBtn.addEventListener("click", openDeleteAccount);
   var uBtn = el.querySelector("#account-username");
   if (uBtn) uBtn.addEventListener("click", openUsername);
   var nBtn = el.querySelector("#account-name");
@@ -673,4 +732,11 @@ export function startSettings2() {
 
 export function startSettings3() {
   document.getElementById("open-settings").addEventListener("click", openSettings);
+  // just deleted an account: say so once, on the fresh start
+  try {
+    if (sessionStorage.getItem("gymsocial_deleted")) {
+      sessionStorage.removeItem("gymsocial_deleted");
+      setTimeout(function () { showToast("Your account was deleted."); }, 600);
+    }
+  } catch (e) { /* storage blocked */ }
 }

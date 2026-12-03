@@ -7,7 +7,7 @@ import { test } from "@playwright/test";
 import { check, URL_, SCREENS } from "./support/harness.js";
 import { makeDb, install, installMaps, sessionScript } from "./support/supabase.js";
 
-const KEY = "gymsocial_news_v10_spark";
+const KEY = "gymsocial_news_v11_progress";
 const flat = (t) => t.replace(/\s+/g, " ").trim();
 
 async function open(browser, { signedIn = false, usedBefore = false, theme = "light", query = "" } = {}) {
@@ -46,9 +46,9 @@ for (const theme of ["light", "dark"]) {
     check(T + "opens by itself", await showing(page) && (await page.innerText("#list-modal-title")) === "What’s new");
     const text = flat(await page.innerText("#list-modal-body"));
     check(T + "three things, each with how to use it",
-      /Meet Spark, your workout pal.*Tap Spark at the top of Home or Log.*3x8 bench at 185.*Plan my week/.test(text) &&
-      /Planned workouts on your calendar.*dashed ring.*Plan a workout.*Start.*log anything you like instead/.test(text) &&
-      /Your equipment, your way.*rename it, hide it or delete it.*per hand.*per side.*total/.test(text), text);
+      /See your progress at a glance.*Progress and goals.*last month, 3 months, year or all time.*drag along its chart/.test(text) &&
+      /Abs, built in.*\+ Add Abs.*last time.s numbers, as a circuit.*under Abs/.test(text) &&
+      /Spark follows the chat.*add abs after the back day.*updates that day.*names your workouts/.test(text), text);
     check(T + "Spark's face is there", await page.evaluate(() => { const i = document.querySelector(".news .spark-img"); return !!i && i.complete && i.naturalWidth > 0; }));
     await page.screenshot({ path: `${SCREENS}/news-${theme}.png` });
     await page.evaluate(() => { document.querySelector("#list-modal-overlay .modal-sheet").scrollTop = 9999; });
@@ -75,12 +75,17 @@ for (const theme of ["light", "dark"]) {
 test("What's new: the buttons go where they say", async ({ browser }) => {
   let { context, page, errors } = await open(browser, { signedIn: true });
   await page.click('[data-news-go="0"]'); await page.waitForTimeout(800);
-  check("Try Spark: Spark opens", (await page.innerText("#list-modal-title")) === "Spark" && (await page.locator("#pal-input").count()) === 1 && (await flag(page)) === "1");
+  check("See my progress: Progress opens", (await page.locator("#screen-progress.active").count()) === 1 && (await flag(page)) === "1");
+  await context.close();
+
+  ({ context, page, errors } = await open(browser, { signedIn: true }));
+  await page.click('[data-news-go="1"]'); await page.waitForTimeout(800);
+  check("Add abs: the Log screen, with the ab sheet open", (await page.innerText("#list-modal-title")) === "Add abs" && (await flag(page)) === "1");
   await context.close();
 
   ({ context, page, errors } = await open(browser, { signedIn: true }));
   await page.click('[data-news-go="2"]'); await page.waitForTimeout(800);
-  check("Open Settings: Settings, with the equipment", await page.locator('[data-edit-equip="Dumbbell"]').isVisible() && (await flag(page)) === "1");
+  check("Try Spark: Spark opens", (await page.innerText("#list-modal-title")) === "Spark" && (await page.locator("#pal-input").count()) === 1 && (await flag(page)) === "1");
   check("no page errors", errors.length === 0, errors.join(" | "));
   await context.close();
 });

@@ -252,9 +252,11 @@ function planCardsHtml(entry, at) {
 
 function logCardHtml(entry, at) {
   if (entry.added) return '<div class="pal-done">' + SPARK + ' In your log. Check it, then Finish workout.</div>';
-  return '<div class="pal-plan">' + entry.data.map(function (b) {
-    return '<div class="pal-plan-ex">' + esc(blockLine(b)) + '</div>';
-  }).join("") + '</div>' +
+  return '<div class="pal-plan">' +
+    (entry.title ? '<div class="pal-plan-title">' + esc(entry.title) + '</div>' : '') +
+    entry.data.map(function (b) {
+      return '<div class="pal-plan-ex">' + esc(blockLine(b)) + '</div>';
+    }).join("") + '</div>' +
   '<button class="btn btn-primary btn-block" data-pal-log="' + at + '">Put it in my log</button>';
 }
 
@@ -335,7 +337,8 @@ export function openPal(opts) {
         var blocks = (res.exercises || []).map(function (x) { return toBlock(x, false); }).filter(Boolean);
         var cant = "I couldn't turn that into sets. Try something like \u201c3x8 bench at 185\u201d.";
         thread.push(blocks.length
-          ? { who: "pal", kind: "log", data: blocks, text: said, html: msg || "Here's what I got." }
+          ? { who: "pal", kind: "log", data: blocks, title: res.title ? String(res.title).replace(/\s+/g, " ").trim().slice(0, 40) : null,
+              text: said, html: msg || "Here's what I got." }
           : { who: "pal", text: cant, html: esc(cant) });
       } else {
         thread.push({ who: "pal", text: said, html: msg || "Hmm, I'm not sure." });
@@ -429,7 +432,7 @@ function draw(el) {
       if (!entry || entry.added) return;
       entry.added = true;
       closeListSheet();
-      fillDraftWith(entry.data, null);
+      fillDraftWith(entry.data, entry.title);
     });
   });
   // newest at the bottom, in view
@@ -488,7 +491,8 @@ function history() {
           return p.date + " \u201c" + p.title + "\u201d: " + p.exercises.map(blockLine).join("; ");
         }).join(" | ") + "]" : "");
     } else if (t.kind === "log") {
-      text += "\n[Log shown" + (t.added ? ", put in their log" : "") + ": " + t.data.map(blockLine).join("; ") + "]";
+      text += "\n[Log shown" + (t.added ? ", put in their log" : "") + ": " + (t.title ? "\u201c" + t.title + "\u201d: " : "") +
+        t.data.map(blockLine).join("; ") + "]";
     }
     return { who: t.who, text: text.trim().slice(0, 800) };
   });

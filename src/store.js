@@ -153,6 +153,66 @@ export async function signOut(storageKey) {
 }
 
 /* =========================================================================
+   Delete my account (supabase/014_delete_account.sql)
+   ========================================================================= */
+
+const fail = (msg, code) => { const e = new Error(msg); e.code = code; return e; };
+
+/** What deleting would remove: { workouts }. Rejects with .code "missing"
+ *  before 014 has been run, so the app can say it isn't available yet. */
+export async function deleteAccountPreview() {
+  if (!supabase || !sync.user) throw fail("Sign in first.", "signin");
+  const { data, error } = await supabase.rpc("delete_my_account", { p_confirm: false });
+  if (error) {
+    if (missingFunction(error)) throw fail("Deleting accounts isn\u2019t switched on yet.", "missing");
+    throw fail("Couldn\u2019t reach your account. Check your connection.", "net");
+  }
+  return data || { workouts: 0 };
+}
+
+/**
+ * Deletes the signed-in account for good: checks the password first, then
+ * the workout photos (Storage only lets the app delete those), then
+ * everything else in one step in the database. Then this phone's copy goes
+ * too and the app starts over, signed out.
+ */
+export async function deleteAccount(password, storageKey) {
+  if (!supabase || !sync.user) throw fail("Sign in first.", "signin");
+  const { error: pwErr } = await supabase.auth.signInWithPassword({ email: sync.user.email, password: String(password || "") });
+  if (pwErr) {
+    if (/invalid login|credentials/i.test(pwErr.message || "")) throw fail("That password isn\u2019t right.", "password");
+    throw fail("Couldn\u2019t check your password. Check your connection.", "net");
+  }
+  await deleteAccountPreview();                 // "missing" stops here, before anything is gone
+  sync.deleting = true;                         // no more syncing into an account on its way out
+  if (sync.running) { try { await sync.running; } catch (e) { /* its own error */ } }
+  // stop this phone's notifications; it waits for the service worker, which
+  // may never come (none installed), so at most 3 seconds. The database
+  // deletes the subscription with the account anyway.
+  await Promise.race([disablePush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+  const bucket = supabase.storage.from(PHOTO_BUCKET);
+  for (let round = 0; round < 50; round++) {
+    const { data: files, error } = await bucket.list(sync.user.id, { limit: 100 });
+    if (error || !files || !files.length) break;
+    const { error: rmErr } = await bucket.remove(files.map((f) => sync.user.id + "/" + f.name));
+    if (rmErr) break;                           // a photo left behind is better than an account left behind
+  }
+  const { error } = await supabase.rpc("delete_my_account", { p_confirm: true });
+  if (error) {
+    sync.deleting = false;
+    throw fail("Couldn\u2019t delete your account. Try again.", "net");
+  }
+  await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+  try {
+    localStorage.removeItem(storageKey);
+    localStorage.removeItem(META_KEY);
+    localStorage.removeItem(NOT_DEV_KEY);
+    sessionStorage.setItem("gymsocial_deleted", "1");    // the next screen says it's done
+  } catch (e) { /* nothing to clear */ }
+  location.reload();
+}
+
+/* =========================================================================
    Sync engine
    ========================================================================= */
 
@@ -237,7 +297,7 @@ function schedulePush() {
 }
 
 async function runExclusive(job) {
-  if (!sync.user) return;
+  if (!sync.user || sync.deleting) return;
   if (sync.running) { sync.again = true; return sync.running; }
   setStatus("syncing");
   sync.running = (async () => {

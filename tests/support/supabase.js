@@ -88,7 +88,7 @@ const inList = (v) => v.replace(/^in\.\(|\)$/g, "").split(",").map((x) => x.repl
 export async function install(context, db) {
   // the one-time "What's new" message would sit on top of every test;
   // only tests/news.spec.js asks for it (db.showNews)
-  if (!db.showNews) await context.addInitScript(() => { try { localStorage.setItem("gymsocial_news_v10_spark", "1"); } catch (e) { /* no storage yet */ } });
+  if (!db.showNews) await context.addInitScript(() => { try { localStorage.setItem("gymsocial_news_v11_progress", "1"); } catch (e) { /* no storage yet */ } });
   // the first-time walkthrough too: only tests/tour.spec.js asks for it (db.showTour)
   if (!db.showTour) await context.addInitScript(() => { try { localStorage.setItem("gymsocial_tour_v1", "1"); } catch (e) { /* no storage yet */ } });
   await context.route("https://kmhndltnnlhovykfffjg.supabase.co/**", async (route) => {
@@ -181,6 +181,16 @@ export async function install(context, db) {
       }
       if (fn === "admin_hide_gym") { g.admin_hidden = Boolean(body.p_hidden); g.is_private = Boolean(body.p_hidden); return route.fulfill({ status: 204, headers: CORS }); }
     }
+    // workout photos: db.photoFiles lists the names in your folder, and
+    // deleting takes them out (the delete-account test)
+    if (path === "/storage/v1/object/list/workout-photos" && db.photoFiles) {
+      return json(route, db.photoFiles.slice(0, (body && body.limit) || 100).map((name) => ({ name, id: name })));
+    }
+    if (path === "/storage/v1/object/workout-photos" && method === "DELETE" && db.photoFiles) {
+      const gone = (body && body.prefixes) || [];
+      db.photoFiles = db.photoFiles.filter((n) => !gone.includes(ME + "/" + n));
+      return json(route, gone.map((name) => ({ name })));
+    }
     if (path.startsWith("/storage/")) return json(route, []);
     if (path === "/rest/v1/rpc/accept_friend_request") {
       const from = body.requester;
@@ -200,6 +210,15 @@ export async function install(context, db) {
       }
       if (g) { g.lat = body.p_lat; g.lng = body.p_lng; }
       return route.fulfill({ status: 204, headers: CORS });
+    }
+    // delete my account (014): db.noDeleteSql = not run yet, db.failDelete = it errors
+    if (path === "/rest/v1/rpc/delete_my_account") {
+      if (db.noDeleteSql) return json(route, { code: "PGRST202", message: "Could not find the function public.delete_my_account in the schema cache" }, 404);
+      const n = db.workouts.filter((w) => w.user_id === ME).length;
+      if (!body || !body.p_confirm) return json(route, { workouts: n });
+      if (db.failDelete) return json(route, { code: "XX000", message: "boom" }, 500);
+      db.deleted = { workouts: n, photosLeft: (db.photoFiles || []).length };
+      return json(route, { deleted: true, workouts: n });
     }
     if (path.startsWith("/rest/v1/rpc/")) return route.fulfill({ status: 204, headers: CORS });
     if (path === "/rest/v1/app_config") {

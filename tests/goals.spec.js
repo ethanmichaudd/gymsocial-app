@@ -55,7 +55,10 @@ for (const theme of ["light", "dark"]) test(`Signed in (${theme})`, async ({ bro
   await page.click("#profile-progress"); await page.waitForTimeout(300);
   let card = flat(await page.innerText("#goals-card"));
   check(T + "Goals card: weekly target first, then an invitation", /^GOALS This week \d of 3 workouts .*Change Pick a lift and a number to chase\..*estimated 1RM.*\+ Add a strength goal$/i.test(card), card);
-  check(T + "exercise card shows the estimate next to the best set", /Best logged: 245\s?lb Estimated 1RM: 286 lb/.test(flat(await page.innerText("#progress-body"))), flat(await page.innerText("#progress-body")).slice(0, 160));
+  check(T + "the exercise list has the squat at its top set", /Back Squat .*245 lb/.test(flat(await page.innerText("#progress-body"))), flat(await page.innerText("#progress-body")).slice(0, 160));
+  await page.click('#progress-body [data-open-ex]'); await page.waitForTimeout(400);
+  check(T + "its sheet shows the estimate next to the best set", /245 lb Best .*286 lb Est\. 1RM/i.test(flat(await page.innerText("#list-modal-body"))), flat(await page.innerText("#list-modal-body")).slice(0, 160));
+  await page.click("#list-modal-close"); await page.waitForTimeout(300);
 
   // ---- set a goal ----
   await page.click("#goal-add"); await page.waitForTimeout(300);

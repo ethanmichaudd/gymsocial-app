@@ -137,7 +137,7 @@ function loadMultiplier(equipment) {
 
 /* Exercises that are obviously not rep-and-weight start in the right mode. */
 export var DEFAULT_METRIC = {
-  "Plank": "time",
+  "Plank": "time", "Side Plank": "time", "Hollow Hold": "time",
   "Treadmill Run": "distance",
   "Stationary Bike": "distance"
 };
@@ -233,7 +233,11 @@ export var DEFAULT_EQUIPMENT = {
   "Deadlift": "Barbell", "Romanian Deadlift": "Barbell", "Overhead Press": "Barbell",
   "Pull-Up": "Bodyweight", "Bent-Over Row": "Barbell", "Bicep Curl": "Dumbbell",
   "Tricep Pushdown": "Cable", "Lateral Raise": "Dumbbell", "Lat Pulldown": "Cable",
-  "Leg Press": "Machine", "Plank": "Bodyweight"
+  "Leg Press": "Machine", "Plank": "Bodyweight",
+  // abs (abs.js)
+  "Crunch": "Bodyweight", "Hanging Leg Raise": "Bodyweight", "Russian Twist": "Bodyweight", "Ab Wheel Rollout": "Bodyweight",
+  "Leg Raise": "Bodyweight", "Bicycle Crunch": "Bodyweight", "Side Plank": "Bodyweight", "Dead Bug": "Bodyweight",
+  "Sit-Up": "Bodyweight", "V-Up": "Bodyweight", "Mountain Climber": "Bodyweight", "Hollow Hold": "Bodyweight"
 };
 
 export var EXERCISE_CATEGORIES = {
@@ -242,7 +246,9 @@ export var EXERCISE_CATEGORIES = {
   "Lateral Raise": "push", "Tricep Pushdown": "push",
   "Pull-Up": "pull", "Lat Pulldown": "pull", "Barbell Row": "pull", "Bicep Curl": "pull",
   "Back Squat": "legs", "Deadlift": "legs", "Romanian Deadlift": "legs", "Leg Press": "legs",
-  "Plank": "core",
+  "Plank": "core", "Crunch": "core", "Hanging Leg Raise": "core", "Russian Twist": "core", "Ab Wheel Rollout": "core",
+  "Leg Raise": "core", "Bicycle Crunch": "core", "Side Plank": "core", "Dead Bug": "core", "Sit-Up": "core", "V-Up": "core",
+  "Mountain Climber": "core", "Hollow Hold": "core",
   "Treadmill Run": "cardio", "Stationary Bike": "cardio"
 };
 

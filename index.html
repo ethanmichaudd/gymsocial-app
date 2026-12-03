@@ -125,7 +125,10 @@
       <div id="exercise-blocks"></div>
       <div class="next-up" id="next-up" hidden></div>
       <button class="add-exercise-btn" id="add-exercise-btn">+ Add Exercise</button>
-      <button class="btn btn-ghost btn-block add-cardio-btn" id="add-cardio-btn">+ Add Cardio</button>
+      <div class="add-more-row">
+        <button class="btn btn-ghost add-cardio-btn" id="add-cardio-btn">+ Add Cardio</button>
+        <button class="btn btn-ghost add-cardio-btn" id="add-abs-btn">+ Add Abs</button>
+      </div>
 
       <button class="btn btn-primary btn-block" id="finish-workout-btn">Finish workout</button>
     </section>
@@ -133,15 +136,18 @@
     <!-- PROGRESS -->
     <section class="screen" id="screen-progress">
       <div class="screen-head settings-head">
-        <div><h1>Progress</h1><p>Your goals, and top weight over time.</p></div>
+        <div><h1>Progress</h1><p>How your training is going.</p></div>
         <button class="modal-close is-link" id="progress-done">Done</button>
       </div>
+      <div class="segmented progress-range" id="progress-range" aria-label="Time range"></div>
+      <div id="progress-overview"></div>
       <div class="goals-card" id="goals-card"></div>
-      <div class="section-head"><h2>By exercise</h2></div>
+      <div id="progress-prs"></div>
+      <div class="section-head"><h2>Your exercises</h2></div>
+      <div class="progress-groups" id="progress-groups"></div>
       <div class="search-input-wrap">
         <input type="text" id="progress-search" placeholder="Search an exercise" autocomplete="off">
       </div>
-      <div id="progress-results"></div>
       <div id="progress-body"></div>
     </section>
 
@@ -197,7 +203,7 @@
       <div class="stat-grid" id="profile-alltime" style="grid-template-columns:repeat(2,1fr);"></div>
       <button class="link-row" id="profile-progress">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 9 10l3.5 3.5L20 5"/><path d="M15 5h5v5"/></svg>
-        <span class="link-row-text"><strong>Progress and goals</strong><span>Strength goals, and top weight over time</span></span>
+        <span class="link-row-text"><strong>Progress and goals</strong><span>Trends, PRs and goals for every exercise</span></span>
         <span class="chevron">&rsaquo;</span>
       </button>
       <button class="link-row" id="profile-recap">
